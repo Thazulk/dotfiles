@@ -38,9 +38,10 @@ láncokat és korlátokat a modellmátrix írja le.
 | `check-ai-toolstack` | Parancsok, configok, hookok és MCP-k ellenőrzése; figyelmeztetés PATH-verzióeltérésre |
 | `agent-health` | Élő smoke test; modellhívást is végezhet |
 | `agent-quota` | Lokális kvóta- és használati bizonyítékok |
-| `agent-route` | Feladatosztály szerinti ajánlás; kvótakimerülésnél modellprobe is történhet |
-| `agent-ask-codex` | Claude-ból Codex tanács; alapból read-only, Sol modellel |
-| `agent-ask-claude` | Codexből Claude tanács, plan módban; költségplafon csak explicit `CLAUDE_MAX_BUDGET_USD` esetén |
+| `agent-route` | Feladatosztály szerinti ajánlás, futtatható paranccsal; `--peer` a másik agent parancsát adja, magas plan-használatnál (`AGENT_ROUTE_SPILL`, 85%) a peer kerül előre |
+| `agent-ask-codex` | Claude-ból Codex; alapból read-only, `--write` (első argumentum) szerkesztést enged jóváhagyással |
+| `agent-ask-claude` | Codexből Claude; alapból plan mód, `--write` auto módban fut; költségplafon csak explicit `CLAUDE_MAX_BUDGET_USD` esetén |
+| `claude-statusline-quota` | Claude statusline; a plan-kihasználtságot cache-eli az `agent-quota`-nak |
 | `agent-ask-gemini` | Opcionális Gemini Flash tanács meglévő API-kulccsal |
 | `matrix-evidence` | Offline modellmátrix-frissességi ellenőrzés |
 | `configure-agent-defaults`, `configure-agent-hooks` | Codex-beállítások merge-je idegen bejegyzések megtartásával |

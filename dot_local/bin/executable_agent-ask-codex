@@ -1,10 +1,41 @@
 #!/usr/bin/env bash
+# Delegate one scoped task to Codex from Claude (or a plain shell).
+# Mirrors agent-ask-claude: same flags, read-only by default, --write opts in to edits.
+# Flags, not env prefixes: Codex/Claude permission rules only match plain argv.
 set -euo pipefail
 
-if [[ $# -eq 0 ]]; then
-  echo "usage: agent-ask-codex <prompt | prompt-file>" >&2
+usage() {
+  cat >&2 <<'EOF'
+usage: agent-ask-codex [--write] [--model M] [--effort E] [--cd DIR] <prompt | prompt-file>
+  --write    allow edits (sandbox workspace-write); default is read-only advice
+  --model    Codex model (default: $CODEX_MODEL or gpt-6.1-sol)
+  --effort   reasoning effort: low|medium|high|xhigh|max
+  --cd       working root for the delegated run (default: current directory)
+env: CODEX_MODEL, CODEX_SANDBOX, CODEX_EFFORT stay supported as defaults.
+EOF
   exit 2
-fi
+}
+
+model="${CODEX_MODEL:-gpt-6.1-sol}"
+sandbox="${CODEX_SANDBOX:-read-only}"
+effort="${CODEX_EFFORT:-}"
+workdir=""
+# --write must lead: permission rules (Codex execpolicy, Claude Bash rules) match argv
+# prefixes, and "ask before delegated edits" only holds if --write is always argv[1].
+first="${1:-}"
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --write) [[ "$first" == "--write" ]] || { echo "${0##*/}: --write must be the first argument" >&2; exit 2; }
+             sandbox="workspace-write"; shift ;;
+    --model) [[ $# -ge 2 ]] || usage; model="$2"; shift 2 ;;
+    --effort) [[ $# -ge 2 ]] || usage; effort="$2"; shift 2 ;;
+    --cd) [[ $# -ge 2 ]] || usage; workdir="$2"; shift 2 ;;
+    -h|--help) usage ;;
+    --) shift; break ;;
+    *) break ;;
+  esac
+done
+[[ $# -eq 0 ]] && usage
 
 if [[ $# -eq 1 && -f "$1" ]]; then
   prompt="$(cat "$1")"
@@ -12,7 +43,17 @@ else
   prompt="$*"
 fi
 
-model="${CODEX_MODEL:-gpt-6.1-sol}"
-sandbox="${CODEX_SANDBOX:-read-only}"
+# A peer must not hand the task on again: one hop keeps cost and ownership traceable.
+depth="${AGENT_DELEGATION_DEPTH:-0}"
+if [[ "$depth" -ge 1 && -z "${AGENT_ALLOW_NESTED:-}" ]]; then
+  echo "agent-ask-codex: refusing nested delegation (this is already a delegated run; set AGENT_ALLOW_NESTED=1 to override)" >&2
+  exit 3
+fi
 
-exec codex exec -m "$model" --sandbox "$sandbox" --skip-git-repo-check "$prompt" </dev/null
+args=(exec -m "$model" --sandbox "$sandbox" --skip-git-repo-check)
+if [[ -n "$effort" ]]; then args+=(-c "model_reasoning_effort=\"$effort\""); fi
+if [[ -n "$workdir" ]]; then args+=(--cd "$workdir"); fi
+
+# The child is Codex even though it inherits Claude's environment (CLAUDECODE=1).
+export AGENT_ROUTING_AGENT=codex AGENT_DELEGATION_DEPTH=$((depth + 1))
+exec codex "${args[@]}" "$prompt" </dev/null

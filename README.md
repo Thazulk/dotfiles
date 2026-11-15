@@ -208,9 +208,10 @@ TOOLSTACK_SKIP_MISE=1 bootstrap-ai-toolstack
 | `check-ai-toolstack` | Read-only check of installed files, commands, and MCP entries |
 | `agent-health` | Live smoke test of routing, Codex, Gemini, Claude MCP, and hooks |
 | `agent-quota` | Shows Codex/Claude/Gemini quota and token-burn signals before a paid run |
-| `agent-route` | Picks the agent/model class: `cheap`, `code`, `hard`, `long`, `orchestrate` |
-| `agent-ask-codex` | Scoped headless Codex call for fast, focused implementation |
-| `agent-ask-claude` | Scoped Claude call in plan mode for planning and review |
+| `agent-route` | Picks the agent/model class: `cheap`, `code`, `review`, `hard`, `long`, `orchestrate`; `--peer` prints the other agent's command, high plan usage spills to the peer |
+| `agent-ask-codex` | Scoped headless Codex call; read-only unless `--write` comes first |
+| `agent-ask-claude` | Scoped headless Claude call; plan mode unless `--write` comes first |
+| `claude-statusline-quota` | Claude Code status line that caches plan usage for `agent-quota` |
 | `agent-ask-gemini` | Scoped Gemini call for large-context reads |
 | `codegraph`, `codeburn` | Wrappers that run the mise-installed binaries; `codegraph` bypasses the npm 0.2.1 launcher, which recurses |
 | `matrix-evidence` | Offline freshness check for `~/.claude/MODEL-MATRIX.md` |

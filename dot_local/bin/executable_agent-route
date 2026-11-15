@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
 """Pick the agent+model for a task class, cheapest-money-first.
 
-Usage:  agent-route <cheap|code|review|hard|long|orchestrate> [--agent codex|claude]
-Set AGENT_ROUTING_AGENT when the app does not expose its session environment.
+Usage:  agent-route <cheap|code|review|hard|long|orchestrate> [--agent codex|claude] [--peer]
+  --agent  the calling agent (auto-detected in Claude Code and Codex; else AGENT_ROUTING_AGENT)
+  --peer   delegate on purpose: drop the calling agent, show the best peer command
 Matrix: ~/.claude/MODEL-MATRIX.md
+
+The calling agent stays first (it owns the work) unless its plan window is at or
+above AGENT_ROUTE_SPILL percent (default 85): then the peer subscription goes first,
+so work spreads across both plans before either hits its wall.
 
 Cost tiers:
   quota -- subscription already paid for; marginal cost zero until exhausted
@@ -11,59 +16,67 @@ Cost tiers:
            choices. `hard` and `orchestrate` intentionally keep Astra because a
            weak model on hard work costs more in retries than the cheaper tier saved.
 """
-import subprocess, sys, os, time, argparse
+import argparse, json, os, subprocess, sys, time
 
 PROBE_TTL = 900
 PROBE_CACHE = os.path.expanduser("~/.cache/agent-route/codex-probe")
 
 NORMAL_CODEX = "gpt-6.1-sol"          # everyday Codex default; gpt-5.6-* remains banned
 PREMIUM_CODEX = "gpt-6-astra"     # expensive; use for high-value implementation/review/orchestration
+HAIKU, SONNET, OPUS, FABLE = "claude-haiku-4-5", "claude-sonnet-5", "claude-opus-5", "claude-fable-5"
+GEMINI_FLASH = "gemini-3.8-flash"
 
-# label, command template, agent, cost tier, codex model hint
+# label, agent, cost tier, model
 CHAIN = {
     "cheap": [
-        ("Claude Haiku 4.5",      None,                                                                           "claude", "quota", None),
-        ("Gemini 3.8 Flash", 'GEMINI_MODEL=gemini-3.8-flash agent-ask-gemini {q}', "gemini", "quota", None),
-        ("Codex",                 'codex exec -m {m} --sandbox read-only {q}',                                    "codex",  "money", NORMAL_CODEX),
+        ("Claude Haiku 4.5", "claude", "quota", HAIKU),
+        ("Gemini 3.8 Flash", "gemini", "quota", GEMINI_FLASH),
+        ("Codex",            "codex",  "money", NORMAL_CODEX),
     ],
     "code": [
-        ("Codex",           'codex exec -m {m} --sandbox workspace-write {q}', "codex",  "money", NORMAL_CODEX),
-        ("Codex Astra",     'codex exec -m {m} --sandbox workspace-write {q}', "codex",  "money", PREMIUM_CODEX),
-        ("Claude Sonnet 5", None,                                             "claude", "quota", None),
-        ("Gemini 3.8 Flash", 'GEMINI_MODEL=gemini-3.8-flash agent-ask-gemini {q}', "gemini", "quota", None),
+        ("Codex",            "codex",  "money", NORMAL_CODEX),
+        ("Codex Astra",      "codex",  "money", PREMIUM_CODEX),
+        ("Claude Sonnet 5",  "claude", "quota", SONNET),
+        ("Gemini 3.8 Flash", "gemini", "quota", GEMINI_FLASH),
     ],
     "review": [
-        ("Codex", 'codex exec -m {m} --sandbox read-only {q}', "codex", "money", NORMAL_CODEX),
-        ("Codex Astra", 'codex exec -m {m} --sandbox read-only {q}', "codex", "money", PREMIUM_CODEX),
-        ("Claude Opus 5", None, "claude", "quota", None),
+        ("Codex",            "codex",  "money", NORMAL_CODEX),
+        ("Codex Astra",      "codex",  "money", PREMIUM_CODEX),
+        ("Claude Opus 5",    "claude", "quota", OPUS),
     ],
     "hard": [
-        ("Codex Astra",   'codex exec -m {m} --sandbox workspace-write {q}', "codex",  "money", PREMIUM_CODEX),
-        ("Claude Opus 5", None,                                             "claude", "quota", None),
-        ("Codex",         'codex exec -m {m} --sandbox workspace-write {q}', "codex",  "money", NORMAL_CODEX),
-        ("Claude Fable 5", None,                                            "claude", "quota", None),
+        ("Codex Astra",      "codex",  "money", PREMIUM_CODEX),
+        ("Claude Opus 5",    "claude", "quota", OPUS),
+        ("Codex",            "codex",  "money", NORMAL_CODEX),
+        ("Claude Fable 5",   "claude", "quota", FABLE),
     ],
     "long": [
-        ("Codex", 'codex exec -m {m} --sandbox workspace-write {q}', "codex", "money", NORMAL_CODEX),
-        ("Claude Sonnet 5", None, "claude", "quota", None),
-        ("Claude Opus 5",   None, "claude", "quota", None),
-        ("Gemini 3.8 Flash", 'GEMINI_MODEL=gemini-3.8-flash agent-ask-gemini {q}', "gemini", "quota", None),
+        ("Codex",            "codex",  "money", NORMAL_CODEX),
+        ("Claude Sonnet 5",  "claude", "quota", SONNET),
+        ("Claude Opus 5",    "claude", "quota", OPUS),
+        ("Gemini 3.8 Flash", "gemini", "quota", GEMINI_FLASH),
     ],
     "orchestrate": [
-        ("Codex Astra",   'codex exec -m {m} --sandbox workspace-write {q}', "codex",  "money", PREMIUM_CODEX),
-        ("Codex",         'codex exec -m {m} --sandbox workspace-write {q}', "codex",  "money", NORMAL_CODEX),
-        ("Claude Opus 5", None,                                             "claude", "quota", None),
-        ("Claude Sonnet 5", None,                                           "claude", "quota", None),
+        ("Codex Astra",      "codex",  "money", PREMIUM_CODEX),
+        ("Codex",            "codex",  "money", NORMAL_CODEX),
+        ("Claude Opus 5",    "claude", "quota", OPUS),
+        ("Claude Sonnet 5",  "claude", "quota", SONNET),
     ],
 }
+# Review is advice; every other class may hand over edits.
+READ_ONLY = {"review"}
+# Claude subagent aliases, for staying in a Claude session but changing tier.
+CLAUDE_ALIAS = {HAIKU: "haiku", SONNET: "sonnet", OPUS: "opus", FABLE: "fable"}
 
 
-def exhausted():
+def quota_state():
+    """agent -> {"used": max window %, "exhausted": bool}; {} when unknown."""
     try:
-        out = subprocess.run(["agent-quota"], capture_output=True, text=True, timeout=30).stdout
+        out = subprocess.run(["agent-quota", "--json"], capture_output=True, text=True,
+                             timeout=30).stdout
+        return json.loads(out or "{}")
     except Exception:
-        return set()
-    return {l.split(":")[0].strip() for l in out.splitlines() if "EXHAUSTED" in l}
+        return {}
 
 
 def codex_live():
@@ -75,7 +88,7 @@ def codex_live():
         pass
     try:
         r = subprocess.run(
-            ["codex", "exec", "-m", "gpt-6.1-sol", "--sandbox", "read-only",
+            ["codex", "exec", "-m", NORMAL_CODEX, "--sandbox", "read-only",
              "--skip-git-repo-check", "ok"],
             capture_output=True, text=True, timeout=90, stdin=subprocess.DEVNULL)
         live = r.returncode == 0
@@ -97,12 +110,41 @@ def gemini_available():
             continue
         if any(line.startswith(("GEMINI_API_KEY=", "GOOGLE_API_KEY=")) for line in text.splitlines()):
             return True
+    if sys.platform != "darwin":          # Keychain exists only on macOS
+        return False
     try:
         service = os.environ.get("GEMINI_KEYCHAIN_SERVICE", "agent-gemini-api-key")
         return subprocess.run(["security", "find-generic-password", "-s", service],
                               capture_output=True, timeout=10).returncode == 0
     except Exception:
         return False
+
+
+def detect_agent():
+    """Explicit setting wins; agent-ask-* sets it for children, whose env is inherited."""
+    current = os.environ.get("AGENT_ROUTING_AGENT")
+    if current:
+        return current
+    if os.environ.get("CLAUDECODE"):
+        return "claude"
+    if os.environ.get("CODEX_THREAD_ID"):
+        return "codex"
+    return None
+
+
+def command(agent, model, writes):
+    flag = "--write " if writes else ""
+    if agent == "codex":
+        return f'agent-ask-codex {flag}--model {model} "<prompt>"'
+    if agent == "claude":
+        return f'agent-ask-claude {flag}--model {model} "<prompt>"'
+    return f'GEMINI_MODEL={model} agent-ask-gemini "<prompt>"'
+
+
+def stay(agent, model):
+    if agent == "claude":
+        return f"stay in this session (or Agent subagent model={CLAUDE_ALIAS.get(model, model)})"
+    return f"stay in this session (or a Codex subagent on {model})"
 
 
 def main():
@@ -112,23 +154,39 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("task", choices=CHAIN)
     parser.add_argument("--agent", choices=("codex", "claude"))
+    parser.add_argument("--peer", action="store_true")
     args = parser.parse_args()
-    current = args.agent or os.environ.get("AGENT_ROUTING_AGENT")
-    if not current:
-        current = "claude" if os.environ.get("CLAUDECODE") else "codex" if os.environ.get("CODEX_THREAD_ID") else None
+    current = args.agent or detect_agent()
     if current not in (None, "codex", "claude"):
         parser.error("AGENT_ROUTING_AGENT must be codex or claude")
-    cls, dead = args.task, exhausted()
-    entries, notes = [], []
+    cls, writes = args.task, args.task not in READ_ONLY
+    state = quota_state()
+    dead = {a for a, v in state.items() if isinstance(v, dict) and v.get("exhausted")}
+    nested = int(os.environ.get("AGENT_DELEGATION_DEPTH") or 0) >= 1 and not os.environ.get("AGENT_ALLOW_NESTED")
+    spill_at = float(os.environ.get("AGENT_ROUTE_SPILL") or 85)
 
     chain = list(CHAIN[cls])
-    if current:
-        chain.sort(key=lambda row: row[2] != current)
-    for label, cmd, agent, cost, model_hint in chain:
-        if agent == "claude":
-            cmd = 'agent-ask-claude {q}'
-        if agent == current:
-            cmd = 'stay in this session (its own model)'
+    notes, spill = [], False
+    if nested:
+        # A delegated run does its own work; the agent-ask-* helpers refuse a second hop.
+        chain = [row for row in chain if row[1] == current] or chain[:1]
+        notes.append("  note  delegated run: no further delegation (AGENT_DELEGATION_DEPTH>=1)")
+    elif args.peer and current:
+        chain = [row for row in chain if row[1] != current]
+    elif current:
+        used = (state.get(current) or {}).get("used")
+        spill = current in dead or (used is not None and used >= spill_at)
+        if spill:
+            notes.append(f"  note  {current} plan at {used if used is not None else '?'}% "
+                         f">= {spill_at:.0f}%: peer first to spread load")
+        chain.sort(key=lambda row: (row[1] == current) if spill else (row[1] != current))
+
+    entries = []
+    for label, agent, cost, model in chain:
+        if agent == current and not args.peer:
+            cmd = stay(agent, model)
+        else:
+            cmd = command(agent, model, writes)
         if agent == "gemini" and not gemini_available():
             notes.append(f"  skip  {label}  [gemini API key not configured]")
             continue
@@ -140,29 +198,19 @@ def main():
                 notes.append(f"  skip  {label}  [codex exhausted, probe failed]")
                 continue
             # quota gone -> top-up is real money: keep the class model, but demote below quota.
-            model = model_hint or NORMAL_CODEX
-            label = f"{label} {model}  [TOP-UP $ -- quota spent]"
-            cost = "money"
-        else:
-            model = model_hint if agent == "codex" else None
-            if agent == "codex":
-                label = f"{label} {model}"
-                cost = "quota"        # inside quota it is subscription-paid, not top-up
-        entries.append((0 if cost != "money" else 1, label, cmd, model, cost))
+            label, cost = f"{label} {model}  [TOP-UP $ -- quota spent]", "money"
+        elif agent == "codex":
+            label, cost = f"{label} {model}", "quota"   # inside quota: subscription-paid
+        entries.append((0 if cost != "money" else 1, label, cmd, cost))
 
     entries.sort(key=lambda e: e[0])          # stable: money last
-    print(f"class: {cls}   exhausted: {', '.join(sorted(dead)) or 'none'}")
+    who = current or "unknown (pass --agent)"
+    print(f"class: {cls}   caller: {who}   exhausted: {', '.join(sorted(dead)) or 'none'}")
     print("-" * 62)
-    for i, (_, label, cmd, model, cost) in enumerate(entries):
+    for i, (_, label, cmd, cost) in enumerate(entries):
         tag = {"quota": "paid-for", "money": "COSTS $"}[cost]
-        line = (cmd or "stay in this session (its own model)")
-        if model:
-            line = line.replace("{m}", model)
-        line = line.replace("{q}", '"<prompt>"')
-        if i == 0:
-            print(f"> USE  {label}   ({tag})\n        {line}")
-        else:
-            print(f"  next: {label}   ({tag})")
+        prefix = "> USE " if i == 0 else "  next:"
+        print(f"{prefix} {label}   ({tag})\n        {cmd}")
     for n in notes:
         print(n)
     if not entries:

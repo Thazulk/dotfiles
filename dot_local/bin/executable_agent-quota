@@ -2,9 +2,9 @@
 """Report remaining quota headroom for Claude Code, Codex, and Gemini.
 
 Codex is authoritative: it records rate_limits (used_percent + reset time).
-Claude Code records only per-message token usage, so its 5h rolling window is
-summed from transcripts -- no plan cap exists in local data, so we report
-tokens burned, not a percentage of a limit we cannot see.
+Claude Code exposes plan rate limits only to its status line; claude-statusline-quota
+caches them in ~/.cache/agent-route/claude-rate-limits.json. Without that cache the
+5h rolling window is summed from transcripts as tokens burned, not a percentage.
 Gemini CLI chat files store per-message token counts but no quota limit, so we
 report local token burn, not remaining percentage.
 """
@@ -12,7 +12,34 @@ import json, os, time, glob, sys
 from datetime import datetime, timezone
 
 HOME = os.path.expanduser("~")
+CODEX_HOME = os.environ.get("CODEX_HOME", f"{HOME}/.codex")
+CLAUDE_HOME = os.environ.get("CLAUDE_CONFIG_DIR", f"{HOME}/.claude")
+CLAUDE_LIMITS = os.environ.get(
+    "CLAUDE_RATE_LIMITS_CACHE", f"{HOME}/.cache/agent-route/claude-rate-limits.json")
 WINDOW_H = 5
+EXHAUSTED_AT = 95
+# Machine-readable state for agent-route: agent -> {"used": max %, "exhausted": bool}.
+STATE = {}
+
+
+def _windows(name, windows, age_h):
+    """Render [(label, used%, resets_at)] and record the agent's state."""
+    out, worst = [], None
+    for label, used, resets in windows:
+        when = ""
+        if resets:
+            secs = resets - time.time()
+            when = f", resets in {secs/3600:.1f}h" if secs > 0 else ", expired"
+        # A window that already reset no longer limits anything.
+        live = not resets or resets > time.time()
+        flag = "  <-- EXHAUSTED" if used >= EXHAUSTED_AT and live else ""
+        if live:
+            worst = used if worst is None else max(worst, used)
+        out.append(f"{label} {used:.0f}%{when}{flag}")
+    STATE[name] = {"used": worst, "exhausted": worst is not None and worst >= EXHAUSTED_AT,
+                   "age_h": round(age_h, 2)}
+    stale = f"  [data {age_h:.1f}h old]" if age_h > 1 else ""
+    return f"{name:8}: " + " | ".join(out) + stale
 
 
 def _newest(paths):
@@ -25,7 +52,7 @@ def _tokens(n):
 
 
 def codex():
-    files = sorted(glob.glob(f"{HOME}/.codex/sessions/**/*.jsonl", recursive=True),
+    files = sorted(glob.glob(f"{CODEX_HOME}/sessions/**/*.jsonl", recursive=True),
                    key=os.path.getmtime, reverse=True)
     if not files:
         return "codex   : no sessions found"
@@ -48,28 +75,39 @@ def codex():
     if not latest:
         return "codex   : no rate_limit records in recent sessions"
     age_h = (time.time() - os.path.getmtime(source)) / 3600
-    out = []
+    windows = []
     for key, w in latest.items():
         if not isinstance(w, dict) or "used_percent" not in w:
             continue                      # skips limit_id / limit_name strings
         mins = w.get("window_minutes") or 0
         label = {300: "5h", 10080: "weekly", 1440: "daily"}.get(mins, f"{mins/60:.0f}h")
-        used = w.get("used_percent", 0.0)
-        resets = w.get("resets_at")
-        when = ""
-        if resets:
-            secs = resets - time.time()
-            when = f", resets in {secs/3600:.1f}h" if secs > 0 else ", expired"
-        flag = "  <-- EXHAUSTED" if used >= 95 else ""
-        out.append(f"{label} {used:.0f}%{when}{flag}")
-    stale = f"  [data {age_h:.1f}h old]" if age_h > 1 else ""
-    return "codex   : " + " | ".join(out) + stale
+        windows.append((label, w.get("used_percent", 0.0), w.get("resets_at")))
+    return _windows("codex", windows, age_h)
+
+
+def claude_limits():
+    """Plan utilisation cached by claude-statusline-quota, or None."""
+    try:
+        with open(CLAUDE_LIMITS) as fh:
+            rl = json.load(fh)
+        age_h = (time.time() - os.path.getmtime(CLAUDE_LIMITS)) / 3600
+    except (OSError, ValueError):
+        return None
+    windows = []
+    for key, label in (("five_hour", "5h"), ("seven_day", "weekly")):
+        w = rl.get(key)
+        if isinstance(w, dict) and isinstance(w.get("used_percentage"), (int, float)):
+            windows.append((label, float(w["used_percentage"]), w.get("resets_at")))
+    return _windows("claude", windows, age_h) if windows else None
 
 
 def claude():
+    limits = claude_limits()
+    if limits:
+        return limits
     cutoff = time.time() - WINDOW_H * 3600
     tin = tout = cache = msgs = 0
-    for f in glob.glob(f"{HOME}/.claude/projects/**/*.jsonl", recursive=True):
+    for f in glob.glob(f"{CLAUDE_HOME}/projects/**/*.jsonl", recursive=True):
         if os.path.getmtime(f) < cutoff:
             continue
         with open(f, errors="replace") as fh:
@@ -97,7 +135,7 @@ def claude():
     total = tin + tout + cache
     return (f"claude  : {WINDOW_H}h window: {total/1000:.0f}k tokens over {msgs} msgs "
             f"(in {tin/1000:.0f}k, out {tout/1000:.0f}k, cache {cache/1000:.0f}k) "
-            f"-- no plan cap in local data, use /usage for %")
+            f"-- no plan % cached yet (claude-statusline-quota), use /usage")
 
 
 def gemini():
@@ -152,6 +190,14 @@ def gemini():
 
 
 def main():
+    if "--json" in sys.argv:
+        for fn in (claude, codex, gemini):
+            try:
+                fn()
+            except Exception:
+                pass
+        print(json.dumps(STATE))
+        return
     print(f"agent quota  {datetime.now(timezone.utc).astimezone():%Y-%m-%d %H:%M %Z}")
     print("-" * 62)
     for fn in (claude, codex, gemini):

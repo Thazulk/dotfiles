@@ -23,8 +23,17 @@ constraints; more specific instructions refine these defaults.
 - `agent-route <class> --agent codex|claude` keeps the current agent first;
   session environment is detected automatically when available. Outside those apps,
   set `AGENT_ROUTING_AGENT` or pass `--agent` explicitly. Cost/quota filtering still applies.
+  When the current plan window reaches `AGENT_ROUTE_SPILL` (default 85%), the peer
+  goes first to spread load across both subscriptions. `--peer` prints the peer command
+  when the user asks to hand work to the other agent.
+- Both helpers share one interface: `agent-ask-codex|agent-ask-claude [--write]
+  [--model M] [--effort E] [--cd DIR] <prompt|file>`. Default is read-only advice;
+  `--write` (always the first argument) delegates edits and asks for approval. Use the
+  exact command `agent-route` prints; pass flags, never `VAR=value` prefixes. A
+  delegated run never delegates again (`AGENT_DELEGATION_DEPTH`).
 - Codex routes use GPT-6.1 Sol for code/review/long and GPT-6 Astra for hard/orchestrate.
-  Claude keeps its current session model; review advice via helpers stays in plan mode.
+  Claude routes use Haiku 4.5 for cheap, Sonnet 5 for code/long, Opus 5 for review/hard;
+  inside a Claude session prefer a subagent with that model over a peer call.
   GPT-6.1 Terra is a candidate only, pending access and representative-task checks.
 - Prefer installed authenticated CLIs, then available API/MCP connectors; use the
   browser for gaps, login, visual verification, or an explicit user request.

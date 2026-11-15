@@ -7,6 +7,21 @@
     "pr": "",
     "sessionUrl": false
   },
+  "permissions": {
+    "allow": [
+      "Bash(agent-ask-codex:*)",
+      "Bash(agent-ask-gemini:*)",
+      "Bash(agent-route:*)",
+      "Bash(agent-quota:*)"
+    ],
+    "ask": [
+      "Bash(agent-ask-codex --write:*)"
+    ]
+  },
+  "statusLine": {
+    "type": "command",
+    "command": "if [ -x \"$HOME/.local/bin/claude-statusline-quota\" ]; then \"$HOME/.local/bin/claude-statusline-quota\"; fi"
+  },
   "hooks": {
     "PostToolUse": [
       {

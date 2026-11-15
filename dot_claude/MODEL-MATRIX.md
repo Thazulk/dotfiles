@@ -14,8 +14,11 @@ session with its selected model. Use the other agent for independent advice; nev
 self-delegate. The upstream routing tables below describe model choices and peer
 fallbacks, not a requirement to switch from Claude to Codex.
 Use `agent-route <class> --agent codex|claude` (or `AGENT_ROUTING_AGENT`);
-session environment is detected when available. Claude helper calls use plan mode;
-Codex helper calls default to read-only. Keep local Bash/Linux portability.
+session environment is detected when available. Both helpers default to read-only
+(Claude plan mode, Codex read-only sandbox); `--write` as the first argument delegates
+edits behind an approval rule. `agent-route --peer` prints the peer command; above
+`AGENT_ROUTE_SPILL` percent of the caller's plan window the peer goes first. Claude plan
+percentages come from the `claude-statusline-quota` status line. Linux and macOS (bash 3.2).
 Upstream verification dates describe source evidence, not tests on this machine.
 
 

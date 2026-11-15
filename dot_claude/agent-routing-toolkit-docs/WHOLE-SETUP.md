@@ -68,18 +68,17 @@ agent-ask-codex "<prompt>"
 agent-ask-codex prompt-file.md
 ```
 
-Defaults:
+Defaults: model `gpt-6.1-sol`, read-only sandbox (`CODEX_MODEL` / `CODEX_SANDBOX` still work as defaults).
 
-- `CODEX_MODEL=gpt-6.1-sol`
-- `CODEX_SANDBOX=read-only`
-
-Use the default read-only sandbox for advice, second opinions, quick local checks, or review of a proposed patch. Use write access only when implementation by Codex is intended:
+Use the default read-only sandbox for advice, second opinions, quick local checks, or review of a proposed patch. Use write access only when implementation by Codex is intended; `--write` must be the first argument so the approval rule matches:
 
 ```bash
-CODEX_SANDBOX=workspace-write agent-ask-codex prompt-file.md
+agent-ask-codex --write --model gpt-6.1-sol prompt-file.md
 ```
 
-Use `CODEX_MODEL=gpt-6-astra` only for the premium path: hard implementation, high-stakes review, or orchestration where better agent control is worth the higher allowance burn/top-up cost.
+`agent-ask-claude` takes the same flags from Codex: plan mode by default, `--write` runs Claude in `auto` permission mode. `agent-route <class> --peer` prints the exact peer command.
+
+Use `--model gpt-6-astra` only for the premium path: hard implementation, high-stakes review, or orchestration where better agent control is worth the higher allowance burn/top-up cost.
 
 The prompt should be self-contained: goal, repo/path, relevant files, known failure/output, exact question, and expected answer format. Claude should treat Codex output as advice or delegated work that still needs local verification.
 
@@ -90,8 +89,9 @@ The prompt should be self-contained: goal, repo/path, relevant files, known fail
 | `agent-route` | Choosing the agent/model chain | Reads `~/.claude/MODEL-MATRIX.md` |
 | `agent-quota` | Checking current Codex/Claude/Gemini usage evidence | Uses local session/transcript records |
 | `matrix-evidence` | Offline freshness check for model matrix | Run before spending tokens on model-matrix research |
-| `agent-ask-codex` | Asking Codex from Claude or another shell agent | Wraps `codex exec`; defaults to read-only |
-| `agent-ask-claude` | Asking Claude for scoped advice | Uses plan mode; set `CLAUDE_MAX_BUDGET_USD` only when an explicit API-equivalent budget is intended |
+| `agent-ask-codex` | Asking Codex from Claude or another shell agent | Wraps `codex exec`; read-only unless `--write` comes first |
+| `agent-ask-claude` | Asking Claude from Codex or another shell agent | Plan mode unless `--write` comes first; set `CLAUDE_MAX_BUDGET_USD` only when an explicit API-equivalent budget is intended |
+| `claude-statusline-quota` | Claude plan % for `agent-quota`/`agent-route` | Claude Code status line; caches `rate_limits` in `~/.cache/agent-route/` |
 | `agent-ask-gemini` | Asking Gemini for scoped advice | Uses Gemini API key from Keychain or env |
 | `agent-health` | Quick system health check | Runs quota/router/shared-memory/Gemini/Claude checks |
 

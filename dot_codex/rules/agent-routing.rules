@@ -1,0 +1,18 @@
+# Peer delegation between Codex and Claude (agent-ask-*), managed by chezmoi.
+# Codex's sandbox blocks network and writes outside the workspace, so a sandboxed
+# `claude -p` cannot reach its API or session store. Read-only peer advice runs
+# unsandboxed without a prompt; delegated edits (--write) still ask first.
+# Rules match plain argv only: call the helpers with flags, not FOO=bar prefixes.
+prefix_rule(
+    pattern = [["agent-ask-claude", "agent-ask-gemini", "agent-route", "agent-quota"]],
+    decision = "allow",
+    justification = "Peer advice, routing and quota helpers need network and their own config dirs.",
+    match = ["agent-ask-claude --model claude-opus-5 review.md", "agent-route code", "agent-quota"],
+    not_match = ["claude -p hi"],
+)
+prefix_rule(
+    pattern = ["agent-ask-claude", "--write"],
+    decision = "prompt",
+    justification = "Delegated edits by Claude change files: confirm first.",
+    match = ["agent-ask-claude --write --model claude-sonnet-5 task.md"],
+)

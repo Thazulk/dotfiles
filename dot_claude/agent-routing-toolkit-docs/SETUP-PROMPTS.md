@@ -63,7 +63,7 @@ Steps:
 2. Add `bin/` to PATH or symlink the scripts into an existing user bin directory.
 3. Confirm `codex exec -m gpt-6.1-sol --sandbox read-only --skip-git-repo-check ok` works.
 4. Confirm `codex exec -m gpt-6-astra --sandbox read-only --skip-git-repo-check ok` works if the plan/account should use Astra.
-5. Use `agent-ask-codex <prompt-or-file>` for Claude-to-Codex delegation. Keep the default read-only sandbox for advice; use `CODEX_SANDBOX=workspace-write` only when edits are intended. Set `CODEX_MODEL=gpt-6-astra` only for premium hard implementation/review/orchestration.
+5. Use `agent-ask-codex <prompt-or-file>` for Claude-to-Codex delegation. Keep the default read-only sandbox for advice; pass `--write` as the first argument only when edits are intended. Pass `--model gpt-6-astra` only for premium hard implementation/review/orchestration.
 6. Install Claude hook scripts from `hooks/` into the local Claude Code hook configuration if hooks are supported.
 7. Configure Gemini with `GEMINI_API_KEY` or `GEMINI_KEYCHAIN_SERVICE`; do not store the key in this repo.
 8. Configure CodeRabbit CLI auth with `coderabbit auth login --agent` if CodeRabbit reviews are needed.

@@ -122,15 +122,96 @@ main = router["main"]
 for agent in ("codex", "claude"):
     for task in ("code", "review", "hard", "long", "orchestrate"):
         output = io.StringIO()
-        with patch.dict(main.__globals__, exhausted=lambda: set(), gemini_available=lambda: False), patch("sys.argv", ["agent-route", task, "--agent", agent]), contextlib.redirect_stdout(output):
+        with patch.dict(main.__globals__, quota_state=lambda: {}, gemini_available=lambda: False), patch("sys.argv", ["agent-route", task, "--agent", agent]), contextlib.redirect_stdout(output):
             main()
         use = next(line for line in output.getvalue().splitlines() if line.startswith("> USE"))
         assert agent.lower() in use.lower(), (agent, task, output.getvalue())
         assert "stay in this session" in output.getvalue()
 assert "ollama" not in str(router["CHAIN"])
-assert all(row[4] != "gpt-6.1-terra" for rows in router["CHAIN"].values() for row in rows)
+assert all(row[3] != "gpt-6.1-terra" for rows in router["CHAIN"].values() for row in rows)
 
-for file in ["executable_agent-route", "executable_agent-quota", "executable_matrix-evidence", "../scripts/executable_configure-agent-hooks"]:
+
+def route(task, *flags, state=None, env=None):
+    output = io.StringIO()
+    clean = {k: "" for k in ("AGENT_DELEGATION_DEPTH", "AGENT_ALLOW_NESTED", "AGENT_ROUTE_SPILL")}
+    with patch.dict(main.__globals__, quota_state=lambda: state or {}, gemini_available=lambda: False), \
+            patch.dict(os.environ, clean | (env or {})), patch("sys.argv", ["agent-route", task, *flags]), \
+            contextlib.redirect_stdout(output):
+        main()
+    return output.getvalue()
+
+
+# Every route line is a runnable helper command, symmetric in both directions.
+for caller, peer, helper in (("claude", "codex", "agent-ask-codex"), ("codex", "claude", "agent-ask-claude")):
+    out = route("code", "--agent", caller, "--peer")
+    assert "stay in this session" not in out and f"{helper} --write --model " in out, out
+    assert caller not in out.split("> USE", 1)[1].splitlines()[0].lower(), out
+    review = route("review", "--agent", caller, "--peer")
+    assert f"{helper} --model " in review and "--write" not in review, review
+assert 'agent-ask-claude --write --model claude-haiku-4-5' in route("cheap", "--agent", "codex", "--peer")
+# Spill: a caller near its plan cap puts the peer subscription first.
+busy = route("code", "--agent", "claude", state={"claude": {"used": 91.0, "exhausted": False}})
+assert "agent-ask-codex --write" in busy.split("> USE", 1)[1].splitlines()[1] and "peer first" in busy, busy
+calm = route("code", "--agent", "claude", state={"claude": {"used": 40.0, "exhausted": False}})
+assert "stay in this session" in calm.split("> USE", 1)[1].splitlines()[1], calm
+# A delegated child never routes onward.
+nested = route("code", "--agent", "codex", env={"AGENT_DELEGATION_DEPTH": "1"})
+assert "agent-ask-claude" not in nested and "no further delegation" in nested, nested
+
+# Helpers: same flags both ways, --write first, child marked, one hop only.
+with tempfile.TemporaryDirectory() as directory:
+    root = Path(directory)
+    for cli in ("claude", "codex"):
+        fake = root / cli
+        fake.write_text('#!/usr/bin/env python3\nimport json,os,sys\nprint(json.dumps({"args":sys.argv[1:],"agent":os.getenv("AGENT_ROUTING_AGENT"),"depth":os.getenv("AGENT_DELEGATION_DEPTH"),"cwd":os.getcwd()}))\n')
+        fake.chmod(0o755)
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("AGENT_", "CLAUDE_", "CODEX_"))}
+    env["PATH"] = str(root) + os.pathsep + env["PATH"]
+
+    def ask(name, *args, extra=None):
+        return subprocess.run(["bash", str(repo / "dot_local/bin" / f"executable_agent-ask-{name}"), *args],
+                              env=env | (extra or {}), capture_output=True, text=True, stdin=subprocess.DEVNULL)
+
+    data = json.loads(ask("claude", "--model", "claude-opus-5", "--effort", "low", "hi").stdout)
+    assert data["args"][:3] == ["-p", "--permission-mode", "plan"] and "claude-opus-5" in data["args"]
+    assert data["agent"] == "claude" and data["depth"] == "1"
+    data = json.loads(ask("claude", "--write", "--cd", directory, "hi").stdout)
+    assert data["args"][2] == "auto" and os.path.realpath(data["cwd"]) == os.path.realpath(directory)
+    data = json.loads(ask("codex", "hi").stdout)
+    assert ["--sandbox", "read-only"] == data["args"][3:5] and data["agent"] == "codex" and data["depth"] == "1"
+    data = json.loads(ask("codex", "--write", "--model", "gpt-6-astra", "--effort", "high", "hi").stdout)
+    assert "workspace-write" in data["args"] and "gpt-6-astra" in data["args"] and 'model_reasoning_effort="high"' in data["args"]
+    for name in ("claude", "codex"):
+        assert ask(name, "--model", "m", "--write", "hi").returncode == 2      # --write must lead
+        assert ask(name, "hi", extra={"AGENT_DELEGATION_DEPTH": "1"}).returncode == 3
+        assert ask(name, "hi", extra={"AGENT_DELEGATION_DEPTH": "1", "AGENT_ALLOW_NESTED": "1"}).returncode == 0
+
+# Claude plan % flows: status line -> cache -> agent-quota --json; expired windows do not count.
+with tempfile.TemporaryDirectory() as directory:
+    import time
+    cache = Path(directory) / "rl.json"
+    env = os.environ | {"CLAUDE_RATE_LIMITS_CACHE": str(cache), "HOME": directory}
+    soon = int(time.time()) + 3600
+    payload = {"model": {"display_name": "Opus"}, "rate_limits": {
+        "five_hour": {"used_percentage": 97, "resets_at": soon},
+        "seven_day": {"used_percentage": 99, "resets_at": int(time.time()) - 10}}}
+    line = subprocess.run(["python3", str(repo / "dot_local/bin/executable_claude-statusline-quota")], env=env,
+                          input=json.dumps(payload), capture_output=True, text=True, check=True).stdout
+    assert "5h 97%" in line and json.loads(cache.read_text()) == payload["rate_limits"]
+    state = json.loads(subprocess.run(["python3", str(repo / "dot_local/bin/executable_agent-quota"), "--json"],
+                                      env=env, capture_output=True, text=True, check=True).stdout)
+    assert state["claude"]["used"] == 97 and state["claude"]["exhausted"] is True
+    assert subprocess.run(["python3", str(repo / "dot_local/bin/executable_claude-statusline-quota")], env=env,
+                          input="not json", capture_output=True, text=True).returncode == 0
+
+# Codex rules: read-only helpers leave the sandbox, delegated edits prompt.
+rules = (repo / "dot_codex/rules/agent-routing.rules").read_text()
+assert '"agent-ask-claude", "--write"' in rules and 'decision = "prompt"' in rules
+claude_settings = json.loads((repo / "dot_claude/private_settings.json.tmpl").read_text())
+assert "Bash(agent-ask-codex --write:*)" in claude_settings["permissions"]["ask"]
+assert "claude-statusline-quota" in claude_settings["statusLine"]["command"]
+
+for file in ["executable_agent-route", "executable_agent-quota", "executable_matrix-evidence", "executable_claude-statusline-quota", "../scripts/executable_configure-agent-hooks"]:
     subprocess.run(["python3", "-m", "py_compile", str(repo / "dot_local/bin" / file)], check=True)
 subprocess.run(["python3", "-m", "py_compile", str(repo / "dot_claude/hooks/executable_route_enforce.py")], check=True)
 for file in ["executable_agent-ask-codex", "executable_agent-ask-claude", "executable_agent-ask-gemini", "executable_agent-health"]:
