@@ -204,6 +204,54 @@ with tempfile.TemporaryDirectory() as directory:
     assert subprocess.run(["python3", str(repo / "dot_local/bin/executable_claude-statusline-quota")], env=env,
                           input="not json", capture_output=True, text=True).returncode == 0
 
+# Company-guideline repos: plan in one read-only run, implement by resuming that session.
+with tempfile.TemporaryDirectory() as tmp:
+    tmp = Path(tmp)
+    (tmp / "codex").write_text('#!/bin/sh\necho "session id: 0000-test" >&2\necho "ARGS $*"\n')
+    (tmp / "codex").chmod(0o755)
+    (tmp / "proj").mkdir()
+    (tmp / "proj/.company-agents.json").write_text("{}")
+    env = {**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}", "AGENT_DELEGATION_DEPTH": "0"}
+    def ask(*argv):
+        return subprocess.run(["bash", str(repo / "dot_local/bin/executable_agent-ask-codex"), *argv],
+                              env=env, cwd=tmp / "proj", capture_output=True, text=True)
+    assert ask("--write", "--plan", "x").returncode == 2
+    assert ask("--approve", "0000-test", "approved").returncode == 2
+    plan = ask("--plan", "x")
+    assert plan.returncode == 0 and "--sandbox read-only" in plan.stdout and "Phase 1 only" in plan.stdout, plan
+    assert "--write --approve 0000-test" in plan.stderr, plan.stderr
+    env["CODEX_SANDBOX"] = "workspace-write"
+    assert "--sandbox read-only" in ask("--plan", "x").stdout
+    del env["CODEX_SANDBOX"]
+    approve = ask("--write", "--approve", "0000-test", "approved")
+    assert "exec resume" in approve.stdout and 'sandbox_mode="workspace-write"' in approve.stdout, approve
+    assert approve.stdout.rstrip().endswith("0000-test approved"), approve.stdout
+    assert "company agent guidelines" in ask("--write", "x").stderr
+    (tmp / "proj/.company-agents.json").unlink()
+    assert "company agent guidelines" not in ask("--write", "x").stderr
+
+# Same gate when Claude implements: plan with a fixed session id, then resume it.
+with tempfile.TemporaryDirectory() as tmp:
+    tmp = Path(tmp)
+    (tmp / "claude").write_text('#!/bin/sh\necho "ARGS $*"\n')
+    (tmp / "claude").chmod(0o755)
+    (tmp / "proj").mkdir()
+    (tmp / "proj/.company-agents.json").write_text("{}")
+    env = {**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}", "AGENT_DELEGATION_DEPTH": "0"}
+    def ask(*argv, extra=None):
+        return subprocess.run(["bash", str(repo / "dot_local/bin/executable_agent-ask-claude"), *argv],
+                              env=env | (extra or {}), cwd=tmp / "proj", capture_output=True, text=True)
+    assert ask("--write", "--plan", "x").returncode == 2
+    assert ask("--approve", "s1", "approved").returncode == 2
+    plan = ask("--plan", "x", extra={"CLAUDE_PERMISSION_MODE": "auto"})
+    assert plan.returncode == 0 and "--permission-mode plan" in plan.stdout and "AGENTS.md" in plan.stdout, plan
+    session = plan.stdout.split("--session-id ")[1].split()[0]
+    assert f"--write --approve {session}" in plan.stderr, plan.stderr
+    approve = ask("--write", "--approve", session, "approved")
+    assert "--permission-mode auto" in approve.stdout and approve.stdout.rstrip().endswith(f"--resume {session} approved"), approve
+    assert "company agent guidelines" in ask("--write", "x").stderr
+    assert "company agent guidelines" not in ask("x").stderr
+
 # Codex rules: read-only helpers leave the sandbox, delegated edits prompt.
 rules = (repo / "dot_codex/rules/agent-routing.rules").read_text()
 assert '"agent-ask-claude", "--write"' in rules and 'decision = "prompt"' in rules

@@ -5,14 +5,18 @@
 set -euo pipefail
 
 usage() {
-  cat >&2 <<'EOF'
-usage: agent-ask-codex [--write] [--model M] [--effort E] [--cd DIR] <prompt | prompt-file>
+  cat >&2 <<'USAGE'
+usage: agent-ask-codex [--write] [--plan | --approve SESSION_ID] [--model M] [--effort E] [--cd DIR] <prompt | prompt-file>
   --write    allow edits (sandbox workspace-write); default is read-only advice
+  --plan     phase 1 only: read-only plan, then Codex stops; prints the session id to approve
+  --approve  resume SESSION_ID with the developer's verbatim approval as the prompt (needs --write)
   --model    Codex model (default: $CODEX_MODEL or gpt-6.1-sol)
   --effort   reasoning effort: low|medium|high|xhigh|max
   --cd       working root for the delegated run (default: current directory)
 env: CODEX_MODEL, CODEX_SANDBOX, CODEX_EFFORT stay supported as defaults.
-EOF
+Repos with .company-agents.json require approval of a presented plan in a later message:
+use --plan, show the plan to the developer, then --write --approve with their words.
+USAGE
   exit 2
 }
 
@@ -20,6 +24,8 @@ model="${CODEX_MODEL:-gpt-6.1-sol}"
 sandbox="${CODEX_SANDBOX:-read-only}"
 effort="${CODEX_EFFORT:-}"
 workdir=""
+mode=""
+session=""
 # --write must lead: permission rules (Codex execpolicy, Claude Bash rules) match argv
 # prefixes, and "ask before delegated edits" only holds if --write is always argv[1].
 first="${1:-}"
@@ -27,6 +33,8 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --write) [[ "$first" == "--write" ]] || { echo "${0##*/}: --write must be the first argument" >&2; exit 2; }
              sandbox="workspace-write"; shift ;;
+    --plan) mode="plan"; shift ;;
+    --approve) [[ $# -ge 2 ]] || usage; mode="approve"; session="$2"; shift 2 ;;
     --model) [[ $# -ge 2 ]] || usage; model="$2"; shift 2 ;;
     --effort) [[ $# -ge 2 ]] || usage; effort="$2"; shift 2 ;;
     --cd) [[ $# -ge 2 ]] || usage; workdir="$2"; shift 2 ;;
@@ -36,6 +44,9 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 [[ $# -eq 0 ]] && usage
+[[ "$mode" == "plan" && "$first" == "--write" ]] && { echo "${0##*/}: --plan is read-only; drop --write" >&2; exit 2; }
+[[ "$mode" == "plan" ]] && sandbox="read-only"  # CODEX_SANDBOX must not widen a plan run
+[[ "$mode" == "approve" && "$first" != "--write" ]] && { echo "${0##*/}: --approve implements, so --write must come first" >&2; exit 2; }
 
 if [[ $# -eq 1 && -f "$1" ]]; then
   prompt="$(cat "$1")"
@@ -50,10 +61,42 @@ if [[ "$depth" -ge 1 && -z "${AGENT_ALLOW_NESTED:-}" ]]; then
   exit 3
 fi
 
+# Company-guideline repos gate implementation on a plan approved in a later message;
+# a one-shot --write run there only yields a plan and stops.
+root="$(git -C "${workdir:-.}" rev-parse --show-toplevel 2>/dev/null || echo "${workdir:-.}")"
+if [[ -z "$mode" && "$sandbox" == "workspace-write" && -f "$root/.company-agents.json" ]]; then
+  echo "agent-ask-codex: warning: $root uses company agent guidelines; use --plan, then --write --approve SESSION_ID" >&2
+fi
+
+# The child is Codex even though it inherits Claude's environment (CLAUDECODE=1).
+export AGENT_ROUTING_AGENT=codex AGENT_DELEGATION_DEPTH=$((depth + 1))
+
+if [[ "$mode" == "approve" ]]; then
+  # resume has no --sandbox/--cd: set the sandbox by config and run from the work root.
+  args=(exec resume -m "$model" -c 'sandbox_mode="workspace-write"' --skip-git-repo-check)
+  if [[ -n "$effort" ]]; then args+=(-c "model_reasoning_effort=\"$effort\""); fi
+  if [[ -n "$workdir" ]]; then cd "$workdir"; fi
+  exec codex "${args[@]}" "$session" "$prompt" </dev/null
+fi
+
 args=(exec -m "$model" --sandbox "$sandbox" --skip-git-repo-check)
 if [[ -n "$effort" ]]; then args+=(-c "model_reasoning_effort=\"$effort\""); fi
 if [[ -n "$workdir" ]]; then args+=(--cd "$workdir"); fi
 
-# The child is Codex even though it inherits Claude's environment (CLAUDECODE=1).
-export AGENT_ROUTING_AGENT=codex AGENT_DELEGATION_DEPTH=$((depth + 1))
-exec codex "${args[@]}" "$prompt" </dev/null
+if [[ "$mode" != "plan" ]]; then
+  exec codex "${args[@]}" "$prompt" </dev/null
+fi
+
+prompt="Phase 1 only: inspect the repository and present the phased implementation plan, then stop and wait for developer approval. Do not modify any file.
+
+$prompt"
+log="$(mktemp)"
+trap 'rm -f "$log"' EXIT
+rc=0
+codex "${args[@]}" "$prompt" </dev/null 2>"$log" || rc=$?
+cat "$log" >&2
+id="$(sed -n 's/^session id: //p' "$log" | head -1)"
+if [[ -n "$id" ]]; then
+  echo "agent-ask-codex: plan session $id; after the developer approves in chat, run: agent-ask-codex --write --approve $id \"<developer's approval, verbatim>\"" >&2
+fi
+exit "$rc"

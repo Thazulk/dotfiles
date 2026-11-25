@@ -6,12 +6,16 @@ set -euo pipefail
 
 usage() {
   cat >&2 <<'EOF'
-usage: agent-ask-claude [--write] [--model M] [--effort E] [--cd DIR] <prompt | prompt-file>
+usage: agent-ask-claude [--write] [--plan | --approve SESSION_ID] [--model M] [--effort E] [--cd DIR] <prompt | prompt-file>
   --write    allow edits (permission mode $CLAUDE_WRITE_MODE or auto); default is plan
+  --plan     phase 1 only: plan-mode run that stops for approval; prints the session id to approve
+  --approve  resume SESSION_ID with the developer's verbatim approval as the prompt (needs --write)
   --model    Claude model or alias, e.g. claude-sonnet-5, opus, haiku (default: CLI default)
   --effort   effort level: low|medium|high|xhigh|max
   --cd       working directory for the delegated run (default: current directory)
 env: CLAUDE_MODEL, CLAUDE_EFFORT, CLAUDE_PERMISSION_MODE, CLAUDE_MAX_BUDGET_USD.
+Repos with .company-agents.json require approval of a presented plan in a later message:
+use --plan, show the plan to the developer, then --write --approve with their words.
 EOF
   exit 2
 }
@@ -20,6 +24,8 @@ model="${CLAUDE_MODEL:-}"
 effort="${CLAUDE_EFFORT:-}"
 mode="${CLAUDE_PERMISSION_MODE:-plan}"
 workdir=""
+step=""
+session=""
 # --write must lead: permission rules (Codex execpolicy, Claude Bash rules) match argv
 # prefixes, and "ask before delegated edits" only holds if --write is always argv[1].
 first="${1:-}"
@@ -28,6 +34,8 @@ while [[ $# -gt 0 ]]; do
     # auto = classifier-gated autonomy, the closest match to Codex workspace-write.
     --write) [[ "$first" == "--write" ]] || { echo "${0##*/}: --write must be the first argument" >&2; exit 2; }
              mode="${CLAUDE_WRITE_MODE:-auto}"; shift ;;
+    --plan) step="plan"; shift ;;
+    --approve) [[ $# -ge 2 ]] || usage; step="approve"; session="$2"; shift 2 ;;
     --model) [[ $# -ge 2 ]] || usage; model="$2"; shift 2 ;;
     --effort) [[ $# -ge 2 ]] || usage; effort="$2"; shift 2 ;;
     --cd) [[ $# -ge 2 ]] || usage; workdir="$2"; shift 2 ;;
@@ -37,6 +45,9 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 [[ $# -eq 0 ]] && usage
+[[ "$step" == "plan" && "$first" == "--write" ]] && { echo "${0##*/}: --plan is read-only; drop --write" >&2; exit 2; }
+[[ "$step" == "approve" && "$first" != "--write" ]] && { echo "${0##*/}: --approve implements, so --write must come first" >&2; exit 2; }
+[[ "$step" == "plan" ]] && mode="plan"  # CLAUDE_PERMISSION_MODE must not widen a plan run
 
 if [[ $# -eq 1 && -f "$1" ]]; then
   prompt="$(cat "$1")"
@@ -51,6 +62,12 @@ if [[ "$depth" -ge 1 && -z "${AGENT_ALLOW_NESTED:-}" ]]; then
   exit 3
 fi
 
+# Company-guideline repos gate implementation on a plan approved in a later message.
+root="$(git -C "${workdir:-.}" rev-parse --show-toplevel 2>/dev/null || echo "${workdir:-.}")"
+if [[ -z "$step" && "$mode" != "plan" && -f "$root/.company-agents.json" ]]; then
+  echo "agent-ask-claude: warning: $root uses company agent guidelines; use --plan, then --write --approve SESSION_ID" >&2
+fi
+
 args=(-p --permission-mode "$mode")
 if [[ -n "$model" ]]; then args+=(--model "$model"); fi
 if [[ -n "$effort" ]]; then args+=(--effort "$effort"); fi
@@ -60,4 +77,21 @@ if [[ -n "$workdir" ]]; then cd "$workdir"; fi
 
 # The child is Claude even though it inherits Codex's environment (CODEX_THREAD_ID).
 export AGENT_ROUTING_AGENT=claude AGENT_DELEGATION_DEPTH=$((depth + 1))
-exec claude "${args[@]}" "$prompt" </dev/null
+
+if [[ "$step" == "approve" ]]; then
+  # Sessions are stored per directory, so resume from the same work root as the plan.
+  exec claude "${args[@]}" --resume "$session" "$prompt" </dev/null
+fi
+if [[ "$step" != "plan" ]]; then
+  exec claude "${args[@]}" "$prompt" </dev/null
+fi
+
+# Claude Code does not load AGENTS.md by itself; the company rules live there.
+session="$(uuidgen | tr '[:upper:]' '[:lower:]')"
+prompt="Phase 1 only: read and follow AGENTS.md if the repository has one, inspect the repository and present the phased implementation plan, then stop and wait for developer approval. Do not modify any file.
+
+$prompt"
+rc=0
+claude "${args[@]}" --session-id "$session" "$prompt" </dev/null || rc=$?
+echo "agent-ask-claude: plan session $session; after the developer approves in chat, run: agent-ask-claude --write --approve $session \"<developer's approval, verbatim>\"" >&2
+exit "$rc"
