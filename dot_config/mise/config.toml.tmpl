@@ -1,9 +1,11 @@
 [tools]
+# Codex on every OS: its server-side model catalog follows the client version, so a
+# stale standalone install silently loses models (0.154.0 lacked gpt-6.1-sol).
+codex = "latest"
 {{- if stat "/usr/share/omarchy" }}
 # Omarchy's ~/.local/bin wrappers run `mise use -g` for these; keeping them here
 # stops those wrappers from leaving local drift in this file.
 claude = "latest"
-codex = "latest"
 gemini = { version = "latest", allow_builds = ["@github/keytar", "node-pty"] }
 {{- end }}
 go = "latest"
