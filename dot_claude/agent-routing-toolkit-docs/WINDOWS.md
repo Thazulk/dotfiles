@@ -9,7 +9,7 @@ Python 3.11+ is required (`tomllib`); this host was checked with Python 3.12.
 Use PowerShell for Windows configuration and Git Bash for POSIX project scripts.
 Do not run the zsh helpers on Windows or apply Homebrew, Keychain, launchctl,
 `/private/tmp`, or macOS-only hooks. Repositories on this host live under
-`C:/Users/adami/Projects` on NTFS. Never infer the operating system from copied Mac instructions.
+`%USERPROFILE%/repos` on NTFS. Never infer the operating system from copied Mac instructions.
 
 From this repo in PowerShell, first test without installing:
 

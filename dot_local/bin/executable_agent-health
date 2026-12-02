@@ -45,8 +45,8 @@ NPM_CONFIG_CACHE="${TMPDIR:-/tmp}/codex-npm-cache" run_with_timeout 60 npx -y gi
 
 echo
 echo "== gemini api =="
-if agent-route long 2>/dev/null | grep -q "gemini API key not configured"; then
-  echo "(skip: gemini API key not configured)"
+if agent-route long 2>/dev/null | grep -q "gemini not installed"; then
+  echo "(skip: gemini not installed and no API key)"
 else
   run_with_timeout 20 agent-ask-gemini 'Reply exactly: ok' || echo "(timeout/failed)"
 fi

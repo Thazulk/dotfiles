@@ -40,6 +40,16 @@ constraints; more specific instructions refine these defaults.
 - Claude calls Codex through its installed app-server plugin or `agent-ask-codex`;
   Codex calls Claude through `agent-ask-claude`. Do not configure `codex mcp-server`.
   Claude MCP exposes tools, not a live model conversation.
+- Plan-then-implement (`agent-workflow` skill): by default Claude plans and Codex
+  implements, started from either host — in Claude, plan here and delegate with
+  `agent-ask-codex --write` or `/codex:rescue`; in Codex, get the plan from
+  `agent-ask-claude` and implement here. Swap roles on request or when `agent-route`
+  puts the peer first. The host verifies the result and owns completion.
+- Proactively propose a peer subagent when it clearly saves time or risk (fresh review,
+  second implementation after two failed approaches, plan-window spill); start it on
+  the user's request. `xreview [--staged|--range REF] [--peer claude|codex|gemini]`
+  sends a diff blind to the other agent for one review pass. Keep the Codex plugin's
+  automatic stop-review off. Report peer calls as `-> <agent>: <task>` / `<- <agent>: <verdict>`.
 - Keep `~/.claude/MODEL-MATRIX.md` as the routing matrix. Run `matrix-evidence`
   before spending model tokens on matrix updates.
 

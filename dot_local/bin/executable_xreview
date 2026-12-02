@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# xreview — hand a diff to a different model for review, without telling it who wrote the code.
+#
+# Anonymity is the point: a reviewer told "Claude wrote this" anchors on agreement.
+# The controlled experiment behind this (generate with A, review with B) won unanimously
+# across evaluators; the blind framing is what makes the second opinion worth having.
+#
+#   xreview                          # unstaged diff in cwd's repo
+#   xreview --staged                 # staged diff
+#   xreview --repo api --range origin/main...HEAD
+#   xreview --peer claude|codex|gemini   # default: the peer of the calling agent
+#   git -C x diff | xreview -        # anything on stdin
+#
+set -uo pipefail
+
+run_with_timeout() {
+  python3 -c 'import subprocess, sys
+try:
+    sys.exit(subprocess.run(sys.argv[2:], timeout=float(sys.argv[1])).returncode)
+except subprocess.TimeoutExpired:
+    sys.exit(124)' "$@"
+}
+
+# Symmetric default: Claude sessions ask Codex, Codex sessions ask Claude.
+case "${AGENT_ROUTING_AGENT:-}" in
+  codex) PEER="claude" ;;
+  claude) PEER="codex" ;;
+  *) if [ -n "${CODEX_THREAD_ID:-}" ] && [ -z "${CLAUDECODE:-}" ]; then PEER="claude"; else PEER="codex"; fi ;;
+esac
+REPO="."; MODE="diff"; RANGE=""; FOCUS=""
+need_arg() { [ $# -ge 2 ] || { echo "xreview: $1 needs a value" >&2; exit 2; }; }
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --repo) need_arg "$@"; REPO="$2"; shift 2 ;;
+    --staged) MODE="staged"; shift ;;
+    --range) need_arg "$@"; MODE="range"; RANGE="$2"; shift 2 ;;
+    --peer) need_arg "$@"; PEER="$2"; shift 2 ;;
+    --focus) need_arg "$@"; FOCUS="$2"; shift 2 ;;
+    --dry-run) PEER="dryrun"; shift ;;
+    -)        MODE="stdin"; shift ;;
+    -h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "xreview: unknown arg $1" >&2; exit 2 ;;
+  esac
+done
+
+case "$MODE" in
+  stdin)  DIFF=$(cat) ;;
+  staged) DIFF=$(git -C "$REPO" diff --staged) ;;
+  range)  DIFF=$(git -C "$REPO" diff "$RANGE") ;;
+  *)      DIFF=$(git -C "$REPO" diff) ;;
+esac
+
+[ -z "${DIFF//[[:space:]]/}" ] && { echo "xreview: empty diff, nothing to review" >&2; exit 1; }
+
+# Strip authorship signals. Attribution trailers, agent names, and assistant-voice
+# comments all tell the reviewer who to defer to.
+# BSD sed has no \b, so the word-boundary pass runs through python3.
+# Whole-word only on purpose: `// Claude added this` is a leak, `anthropicClient()`
+# is an API name that must survive intact or the reviewer reads broken code.
+CLEAN=$(printf '%s' "$DIFF" | python3 -c '
+import re,sys
+t = sys.stdin.read()
+t = re.sub(r"Co-Authored-By:.*", "Co-Authored-By: [redacted]", t, flags=re.I)
+t = re.sub(r"(?:Generated with|Co-authored by)\s*\[?(?:Claude|Codex|Gemini|Copilot)[^\]\n]*\]?\S*",
+           "[redacted]", t, flags=re.I)
+t = re.sub(r"\b(?:Claude|Anthropic|Codex|OpenAI|Gemini|Copilot|Cursor)\b", "[tool]", t, flags=re.I)
+sys.stdout.write(t)')
+
+PROMPT=$(cat <<EOF
+A contributor submitted the patch below for review. You do not know who wrote it and
+that is deliberate — judge the code, not its author.
+
+Review for, in priority order:
+1. Correctness bugs: wrong logic, unhandled edge cases, off-by-one, error paths that
+   lose data, race conditions. Give a concrete failing input or state for each claim.
+2. Security: injection, auth/authz gaps, secrets in code or logs, unsafe file/path
+   handling, missing validation at trust boundaries.
+3. Over-engineering: speculative abstractions, reinvented stdlib, dead flexibility,
+   dependencies earning nothing. Name what to delete.
+${FOCUS:+4. Extra focus requested for this patch: $FOCUS}
+
+Rules:
+- One finding per line: path:line — problem — concrete fix.
+- Severity tag each: BLOCKER / SHOULD / NIT.
+- Do not restate what the patch does. Do not praise it. No summary paragraph.
+- If you find nothing real at a severity, say so in one line rather than inventing filler.
+- Skip pure formatting unless it changes behavior.
+
+--- PATCH ---
+$CLEAN
+EOF
+)
+
+# Same one-hop rule as agent-ask-*: a delegated run never delegates again.
+depth="${AGENT_DELEGATION_DEPTH:-0}"
+if [ "$PEER" != dryrun ] && [ "$depth" -ge 1 ] && [ -z "${AGENT_ALLOW_NESTED:-}" ]; then
+  echo "xreview: refusing nested delegation (set AGENT_ALLOW_NESTED=1 to override)" >&2
+  exit 3
+fi
+export AGENT_ROUTING_AGENT="$PEER" AGENT_DELEGATION_DEPTH=$((depth + 1))
+
+case "$PEER" in
+  dryrun)
+    # Verify the anonymization and the prompt without spending a peer call.
+    printf '%s\n' "$PROMPT"
+    ;;
+  codex)
+    printf '%s' "$PROMPT" | run_with_timeout 600 codex exec --skip-git-repo-check --sandbox read-only - 2>&1 \
+      | sed -n '/^codex$/,$p' | sed '1d'
+    ;;
+  claude)
+    printf '%s' "$PROMPT" | run_with_timeout 600 claude -p --permission-mode plan 2>&1
+    ;;
+  gemini)
+    # gemini-3.1-pro / *-pro-* IDs return 429 "free tier limit: 0" on this account,
+    # so the flash tier is the only usable Gemini reviewer without billing.
+    run_with_timeout 600 gemini --model "${GEMINI_MODEL:-gemini-3.8-flash}" -p "$PROMPT" 2>&1
+    ;;
+  *) echo "xreview: unknown peer '$PEER' (claude|codex|gemini)" >&2; exit 2 ;;
+esac

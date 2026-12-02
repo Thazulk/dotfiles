@@ -89,6 +89,7 @@ with tempfile.TemporaryDirectory() as directory:
     quota = root / "agent-quota"
     quota.write_text('#!/bin/sh\nprintf "%s\\n" "codex   : 5h 1%" "claude  : ok" "gemini  : ok"\n')
     quota.chmod(0o755)
+    (root / "codex").symlink_to(fake)  # agent-route skips CLIs missing from PATH
     env = os.environ | {"PATH": str(root) + os.pathsep + os.environ["PATH"]}
     command = ["bash", str(repo / "dot_local/bin/executable_agent-ask-claude"), str(brief)]
     response = subprocess.run(command, env=env, capture_output=True, text=True, check=True, stdin=subprocess.DEVNULL)
@@ -122,7 +123,7 @@ main = router["main"]
 for agent in ("codex", "claude"):
     for task in ("code", "review", "hard", "long", "orchestrate"):
         output = io.StringIO()
-        with patch.dict(main.__globals__, quota_state=lambda: {}, gemini_available=lambda: False), patch("sys.argv", ["agent-route", task, "--agent", agent]), contextlib.redirect_stdout(output):
+        with patch.dict(main.__globals__, quota_state=lambda: {}, installed=lambda agent: agent != "gemini"), patch("sys.argv", ["agent-route", task, "--agent", agent]), contextlib.redirect_stdout(output):
             main()
         use = next(line for line in output.getvalue().splitlines() if line.startswith("> USE"))
         assert agent.lower() in use.lower(), (agent, task, output.getvalue())
@@ -134,7 +135,7 @@ assert all(row[3] != "gpt-6.1-terra" for rows in router["CHAIN"].values() for ro
 def route(task, *flags, state=None, env=None):
     output = io.StringIO()
     clean = {k: "" for k in ("AGENT_DELEGATION_DEPTH", "AGENT_ALLOW_NESTED", "AGENT_ROUTE_SPILL")}
-    with patch.dict(main.__globals__, quota_state=lambda: state or {}, gemini_available=lambda: False), \
+    with patch.dict(main.__globals__, quota_state=lambda: state or {}, installed=lambda agent: agent != "gemini"), \
             patch.dict(os.environ, clean | (env or {})), patch("sys.argv", ["agent-route", task, *flags]), \
             contextlib.redirect_stdout(output):
         main()
@@ -186,6 +187,15 @@ with tempfile.TemporaryDirectory() as directory:
         assert ask(name, "hi", extra={"AGENT_DELEGATION_DEPTH": "1"}).returncode == 3
         assert ask(name, "hi", extra={"AGENT_DELEGATION_DEPTH": "1", "AGENT_ALLOW_NESTED": "1"}).returncode == 0
 
+    # xreview: blind review goes to the caller's peer, both directions, one hop only.
+    def xreview(caller, extra=None):
+        return subprocess.run(["bash", str(repo / "dot_local/bin/executable_xreview"), "-"], input="+x = 1  # Claude\n",
+                              env=env | {"AGENT_ROUTING_AGENT": caller} | (extra or {}), capture_output=True, text=True)
+    review = xreview("codex")
+    assert review.returncode == 0 and '"agent": "claude"' in review.stdout and "plan" in review.stdout, review
+    assert xreview("claude").returncode == 0  # codex output is filtered after its "codex" banner
+    assert xreview("codex", {"AGENT_DELEGATION_DEPTH": "1"}).returncode == 3
+
 # Claude plan % flows: status line -> cache -> agent-quota --json; expired windows do not count.
 with tempfile.TemporaryDirectory() as directory:
     import time
@@ -203,6 +213,11 @@ with tempfile.TemporaryDirectory() as directory:
     assert state["claude"]["used"] == 97 and state["claude"]["exhausted"] is True
     assert subprocess.run(["python3", str(repo / "dot_local/bin/executable_claude-statusline-quota")], env=env,
                           input="not json", capture_output=True, text=True).returncode == 0
+
+# Plan-then-implement flow ships to both agents and keeps both directions.
+workflow = (repo / ".chezmoitemplates/agent-workflow.md").read_text()
+assert "agent-ask-codex --write" in workflow and "agent-ask-claude <brief>" in workflow and "Swapped" in workflow
+assert "agent-ask-codex|agent-ask-claude --plan" in workflow and "--write --approve" in workflow and ".company-agents.json" in workflow
 
 # Company-guideline repos: plan in one read-only run, implement by resuming that session.
 with tempfile.TemporaryDirectory() as tmp:
@@ -251,6 +266,8 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "--permission-mode auto" in approve.stdout and approve.stdout.rstrip().endswith(f"--resume {session} approved"), approve
     assert "company agent guidelines" in ask("--write", "x").stderr
     assert "company agent guidelines" not in ask("x").stderr
+for agent_dir in ("dot_claude", "dot_codex"):
+    assert "agent-workflow.md" in (repo / agent_dir / "skills/agent-workflow/SKILL.md.tmpl").read_text()
 
 # Codex rules: read-only helpers leave the sandbox, delegated edits prompt.
 rules = (repo / "dot_codex/rules/agent-routing.rules").read_text()
@@ -262,7 +279,7 @@ assert "claude-statusline-quota" in claude_settings["statusLine"]["command"]
 for file in ["executable_agent-route", "executable_agent-quota", "executable_matrix-evidence", "executable_claude-statusline-quota", "../scripts/executable_configure-agent-hooks"]:
     subprocess.run(["python3", "-m", "py_compile", str(repo / "dot_local/bin" / file)], check=True)
 subprocess.run(["python3", "-m", "py_compile", str(repo / "dot_claude/hooks/executable_route_enforce.py")], check=True)
-for file in ["executable_agent-ask-codex", "executable_agent-ask-claude", "executable_agent-ask-gemini", "executable_agent-health"]:
+for file in ["executable_agent-ask-codex", "executable_agent-ask-claude", "executable_agent-ask-gemini", "executable_agent-health", "executable_xreview"]:
     subprocess.run(["bash", "-n", str(repo / "dot_local/bin" / file)], check=True)
 for file in ["executable_route-gate.sh", "executable_route-enforce.sh", "executable_cbm-code-discovery-gate", "executable_cbm-session-reminder"]:
     subprocess.run(["bash", "-n", str(repo / "dot_claude/hooks" / file)], check=True)

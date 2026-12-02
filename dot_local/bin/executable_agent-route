@@ -16,14 +16,14 @@ Cost tiers:
            choices. `hard` and `orchestrate` intentionally keep Astra because a
            weak model on hard work costs more in retries than the cheaper tier saved.
 """
-import argparse, json, os, subprocess, sys, time
+import argparse, json, os, shutil, subprocess, sys, time
 
 PROBE_TTL = 900
 PROBE_CACHE = os.path.expanduser("~/.cache/agent-route/codex-probe")
 
 NORMAL_CODEX = "gpt-6.1-sol"          # everyday Codex default; gpt-5.6-* remains banned
 PREMIUM_CODEX = "gpt-6-astra"     # expensive; use for high-value implementation/review/orchestration
-HAIKU, SONNET, OPUS, FABLE = "claude-haiku-4-5", "claude-sonnet-5", "claude-opus-5", "claude-fable-5"
+HAIKU, SONNET, OPUS, FABLE = "claude-haiku-4-5", "claude-sonnet-5", "claude-opus-5", "claude-fable-5-2"
 GEMINI_FLASH = "gemini-3.8-flash"
 
 # label, agent, cost tier, model
@@ -48,7 +48,7 @@ CHAIN = {
         ("Codex Astra",      "codex",  "money", PREMIUM_CODEX),
         ("Claude Opus 5",    "claude", "quota", OPUS),
         ("Codex",            "codex",  "money", NORMAL_CODEX),
-        ("Claude Fable 5",   "claude", "quota", FABLE),
+        ("Claude Fable 5.2", "claude", "quota", FABLE),
     ],
     "long": [
         ("Codex",            "codex",  "money", NORMAL_CODEX),
@@ -99,25 +99,11 @@ def codex_live():
     return live
 
 
-def gemini_available():
-    """agent-ask-gemini needs an API key from env, ~/.gemini/.env, ~/.env or Keychain."""
-    if os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"):
-        return True
-    for env_file in ("~/.gemini/.env", "~/.env"):
-        try:
-            text = open(os.path.expanduser(env_file)).read()
-        except OSError:
-            continue
-        if any(line.startswith(("GEMINI_API_KEY=", "GOOGLE_API_KEY=")) for line in text.splitlines()):
-            return True
-    if sys.platform != "darwin":          # Keychain exists only on macOS
-        return False
-    try:
-        service = os.environ.get("GEMINI_KEYCHAIN_SERVICE", "agent-gemini-api-key")
-        return subprocess.run(["security", "find-generic-password", "-s", service],
-                              capture_output=True, timeout=10).returncode == 0
-    except Exception:
-        return False
+def installed(agent):
+    """Routes to a missing CLI are skipped. Gemini runs via node (API key) or its own CLI login."""
+    if agent == "gemini" and (os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")):
+        return bool(shutil.which("node"))
+    return bool(shutil.which(agent))
 
 
 def detect_agent():
@@ -187,14 +173,15 @@ def main():
             cmd = stay(agent, model)
         else:
             cmd = command(agent, model, writes)
-        if agent == "gemini" and not gemini_available():
-            notes.append(f"  skip  {label}  [gemini API key not configured]")
+        if not installed(agent):
+            notes.append(f"  skip  {label}  [{agent} not installed]")
             continue
         if agent in dead:
             if agent != "codex":
                 notes.append(f"  skip  {label}  [{agent} quota exhausted]")
                 continue
-            if not codex_live():
+            # Live provider calls are opt-in; by default trust the quota report.
+            if os.environ.get("AGENT_ROUTE_LIVE_PROBE") == "1" and not codex_live():
                 notes.append(f"  skip  {label}  [codex exhausted, probe failed]")
                 continue
             # quota gone -> top-up is real money: keep the class model, but demote below quota.
@@ -215,7 +202,9 @@ def main():
         print(n)
     if not entries:
         print("  no available route")
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

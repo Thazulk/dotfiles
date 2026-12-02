@@ -21,7 +21,7 @@ edits behind an approval rule. `agent-route --peer` prints the peer command; abo
 percentages come from the `claude-statusline-quota` status line. Linux and macOS (bash 3.2).
 Upstream verification dates describe source evidence, not tests on this machine.
 
-
+Fable/Mythos model IDs, pricing, and migration docs verified: 2026-11-10. CLI 2.1.321 inference checks for both 5.2 IDs were blocked by expired OAuth; account entitlement remains unverified.
 
 Shared by Claude Code and Codex. Pick the cheapest row that clears the task's reliability bar, then fall back down the chain when a quota is exhausted. Check with `agent-quota` first; pick with `agent-route <class>`.
 
@@ -51,8 +51,8 @@ Shared by Claude Code and Codex. Pick the cheapest row that clears the task's re
 | Claude Opus 5.5 | $4.00 | $20.00 | 1M | optional coding/review candidate; account access unverified |
 | Claude Opus 5 | $5.00 | $25.00 | 1M | coding/agentic default |
 | Codex gpt-6-astra | $10.00 | $50.00 | 1.05M | premium Codex model; excellent for implementation, review, and subagent orchestration, but expensive |
-| Claude Fable 5 | $10.00 | $50.00 | 1M | only when Opus 5 is not enough |
-| Claude Fable 5.1 | $10.00 | $50.00 | 1M | optional demanding reasoning/long-agent candidate; account access unverified |
+| Claude Fable 5.2 | $8.00 | $40.00 | 1M | replaces Fable 5/5.1 for premium Claude escalation; OAuth re-login required |
+| Claude Mythos 5.2 | $8.00 | $40.00 | 1M | verified organizations only; entitlement unverified; no automatic routing |
 
 Claude Code and Codex CLI bill against subscription quota, not per-token — treat the prices above as a relative-cost ranking and quota-burn proxy.
 
@@ -61,6 +61,7 @@ Claude Code and Codex CLI bill against subscription quota, not per-token — tre
 - **Codex: use `gpt-6.1-sol` for implementation, review, long-running work, and ordinary Codex fallbacks.** User-selected; older Codex fallback retired on 2026-10-12. Keep `gpt-6-astra` for premium hard work, orchestration, and review escalation.
 - **Codex: avoid `gpt-5.6-*` for now.** Keep the existing instruction-following regression ban until a fix is verified.
 - **Claude: `claude-opus-5` for hard work, `claude-sonnet-5` for volume, `claude-haiku-4-5` for cheap.** Never downgrade tier to save cost without the user asking.
+- **Fable/Mythos: use `claude-fable-5-2` and `claude-mythos-5-2` instead of their 5/5.1 versions.** User-selected 2026-11-10. Fable is the premium Claude escalation; Mythos requires confirmed organization access and explicit selection. These IDs do not rename the Opus, Sonnet, or Haiku families.
 - **Effort is the cheaper lever than model choice.** On Opus 5 / Sonnet 5, `effort: low` for subagents and simple tasks, `high` as the sweet spot, `max` only when correctness beats cost.
 
 ## Routing rules
@@ -86,9 +87,12 @@ OpenAI Standard short-context prices above are per 1M input/output tokens. GPT-6
 | `gpt-6-sol` | preferred alternative for implementation and long-running tasks | cached; CLI returned HTTP 400: unsupported with this ChatGPT account; enable only after access verification |
 | `gpt-6-luna` | cheap mechanical work with deterministic validation | cached; same CLI account rejection |
 | `claude-opus-5-5` | independent planning, coding, review | vendor-listed; exact ID not found in installed CLI binary; account access unverified |
-| `claude-fable-5-1` | difficult reasoning or long-running work where existing choices fall short | exact ID present in installed CLI binary; account access unverified |
+| `claude-fable-5-2` | difficult reasoning or long-running work where existing choices fall short | 2026-11-10: CLI check blocked by expired OAuth; routed as requested, re-login required |
+| `claude-mythos-5-2` | corresponding Mythos work for verified organizations | 2026-11-10: CLI check blocked by expired OAuth; organization entitlement unverified; explicit selection only |
 
 Choose a candidate only after an account-access check and a representative task check. Keep existing class routes until reliability is demonstrated; never silently replace the hard/orchestrate model with a cheaper candidate. User-reported Sol/Luna reliability concerns are a reason for caution, not a verified regression claim.
+
+Fable/Mythos 5.2: 1M API context, 128K max output, adaptive thinking always on, default high effort. Standard API prices per 1M tokens: $8 input, $40 output, $0.20 cache reads, $10 five-minute cache writes, $16 one-hour writes. [Fable docs](https://platform.claude.com/docs/en/models/fable-5-2/overview), [Mythos docs](https://platform.claude.com/docs/en/models/mythos-5-2/overview), [migration guide](https://platform.claude.com/docs/en/models/fable-5-2/migration-guide). No representative local reliability benchmark was run. Run `claude auth login` to repair OAuth before checking account access.
 
 GPT-6.1 Terra, checked 2026-11-02: [vendor model docs](https://developers.openai.com/api/docs/models/gpt-6.1-terra) list Standard short-context prices per 1M tokens: $1 input, $0.05 cached input, $1.25 30-minute cache writes ($2.50 for 12 hours), $5 output. Above 272K input, full-request input/cache rates double and output is 1.5x. API context is 1.05M and max output 128K; the installed Codex catalog advertises 500K context. [Vendor selection guidance](https://developers.openai.com/api/docs/guides/model-selection) calls for matched-task comparisons with Sol. No evidence here establishes equal coding reliability, so Sol and Astra routes remain pinned.
 

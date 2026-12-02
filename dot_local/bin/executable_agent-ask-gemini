@@ -14,55 +14,29 @@ fi
 
 model="${GEMINI_MODEL:-gemini-3.8-flash}"
 
-load_env_file() {
-  local file="$1"
-  [[ -f "$file" ]] || return 0
-  while IFS= read -r line || [[ -n "$line" ]]; do
-    [[ "$line" == "" || "$line" == \#* || "$line" != *=* ]] && continue
-    local key="${line%%=*}"
-    local value="${line#*=}"
-    [[ "$key" == "GEMINI_API_KEY" || "$key" == "GOOGLE_API_KEY" || "$key" == "GEMINI_MODEL" ]] || continue
-    value="${value%\"}"
-    value="${value#\"}"
-    value="${value%\'}"
-    value="${value#\'}"
-    export "$key=$value"
-  done < "$file"
-}
-
-load_env_file "$HOME/.gemini/.env"
-load_env_file "$HOME/.env"
-
-if [[ -z "${GEMINI_API_KEY:-}" && "$(command -v security 2>/dev/null)" != "" ]]; then
-  keychain_account="${GEMINI_KEYCHAIN_ACCOUNT:-$USER}"
+if [[ "${GEMINI_TRANSPORT:-}" != cli && -z "${GEMINI_API_KEY:-${GOOGLE_API_KEY:-}}" && "$(command -v security 2>/dev/null)" != "" ]]; then
+  keychain_account="${GEMINI_KEYCHAIN_ACCOUNT:-${USER:-$(id -un)}}"
   keychain_service="${GEMINI_KEYCHAIN_SERVICE:-agent-gemini-api-key}"
   if key="$(security find-generic-password -a "$keychain_account" -s "$keychain_service" -w 2>/dev/null)"; then
     export GEMINI_API_KEY="$key"
   fi
 fi
 
-if [[ -z "${GEMINI_API_KEY:-}" && "${GEMINI_ALLOW_PLAINTEXT_KEY_FILE:-0}" == "1" && -s "$HOME/gemini.txt" ]]; then
-  key="$(tr -d '\r\n' < "$HOME/gemini.txt")"
-  if [[ "$key" == GEMINI_API_KEY=* ]]; then
-    key="${key#GEMINI_API_KEY=}"
+# Inject keys through the environment or native keyring; never import home .env files.
+export GEMINI_API_KEY="${GEMINI_API_KEY:-${GOOGLE_API_KEY:-}}"
+transport="${GEMINI_TRANSPORT:-}"
+if [[ -z "$transport" ]]; then
+  if [[ -n "$GEMINI_API_KEY" ]]; then transport=api; else transport=cli; fi
+fi
+if [[ "$transport" != api && "$transport" != cli ]]; then
+  echo 'GEMINI_TRANSPORT must be api or cli' >&2
+  exit 2
+fi
+if [[ "$transport" == api ]]; then
+  if [[ -z "$GEMINI_API_KEY" ]]; then
+    echo 'API transport requires GEMINI_API_KEY or GOOGLE_API_KEY; CLI transport supports native login.' >&2
+    exit 1
   fi
-  key="${key%\"}"
-  key="${key#\"}"
-  key="${key%\'}"
-  key="${key#\'}"
-  export GEMINI_API_KEY="$key"
-fi
-
-if [[ -z "${GEMINI_API_KEY:-}" ]]; then
-  cat >&2 <<'MSG'
-
-Gemini headless call failed: GEMINI_API_KEY is not visible to this process.
-Set GEMINI_API_KEY in the environment, or store it in macOS Keychain using GEMINI_KEYCHAIN_SERVICE.
-MSG
-  exit 1
-fi
-
-if [[ "${GEMINI_TRANSPORT:-api}" == "api" ]]; then
   GEMINI_PROMPT="$prompt" GEMINI_MODEL="$model" node <<'NODE'
 const key = process.env.GEMINI_API_KEY;
 const prompt = process.env.GEMINI_PROMPT || '';

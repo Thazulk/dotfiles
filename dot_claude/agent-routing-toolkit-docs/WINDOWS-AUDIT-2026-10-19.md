@@ -6,7 +6,7 @@ listed, not a guarantee that every plugin action or remote model is operational.
 
 | Area | Result | Evidence / remaining work |
 |---|---|---|
-| Repositories | Cloned | Both repos under `C:/Users/adami/Projects`; authenticated HTTPS access checked with the existing account |
+| Repositories | Cloned | Both repos under `%USERPROFILE%/repos`; authenticated HTTPS access checked with the existing account |
 | Codex CLI | Ready for tested checks | `codex-cli 0.153.4`; `codex login status`: ChatGPT login |
 | Claude CLI | Ready for tested checks | Claude Code `2.1.263`; `claude auth status`: logged in |
 | Codex defaults | Pass | `gpt-6.1-sol`, medium reasoning; one child per session; no legacy Codex MCP server |
