@@ -50,7 +50,7 @@ case "$MODE" in
   *)      DIFF=$(git -C "$REPO" diff) ;;
 esac
 
-[ -z "${DIFF//[[:space:]]/}" ] && { echo "xreview: empty diff, nothing to review" >&2; exit 1; }
+[ -z "$(printf '%s' "$DIFF" | tr -d '[:space:]')" ] && { echo "xreview: empty diff, nothing to review" >&2; exit 1; }
 
 # Strip authorship signals. Attribution trailers, agent names, and assistant-voice
 # comments all tell the reviewer who to defer to.
