@@ -34,6 +34,7 @@ add_claude_desktop_mcp() {
     [[ " $DESKTOP_SKIP_MCP " == *" $name "* ]] && skip=1
     python3 - "$config_dir/claude_desktop_config.json" "$skip" "$name" "$command" "$@" <<'PY'
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -47,6 +48,8 @@ servers = data.setdefault("mcpServers", {})
 wanted = {"command": command}
 if args:
     wanted["args"] = args
+if os.environ.get("MCP_ENV"):
+    wanted["env"] = dict([os.environ["MCP_ENV"].split("=", 1)])
 if skip:
     if name not in servers:
         sys.exit(0)
@@ -66,6 +69,7 @@ PY
     fi
 }
 
+# Optional MCP_ENV=KEY=VALUE prefix on the call sets one server environment variable.
 add_mcp() {
     local name="$1" command="$2"
     shift 2
@@ -73,23 +77,23 @@ add_mcp() {
     if have codex; then
         # Refresh only this known local server when its executable moved.
         if codex mcp get "$name" --json >"$mcp_tmp" 2>/dev/null; then
-            if python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["transport"]; sys.exit(d.get("command") != sys.argv[2] or d.get("args",[]) != sys.argv[3:])' "$mcp_tmp" "$command" "$@"; then
+            if python3 -c 'import json,os,sys; d=json.load(open(sys.argv[1]))["transport"]; e=os.environ.get("MCP_ENV"); sys.exit(d.get("command") != sys.argv[2] or d.get("args",[]) != sys.argv[3:] or bool(e) and d.get("env") != dict([e.split("=",1)]))' "$mcp_tmp" "$command" "$@"; then
                 say "ok: Codex MCP $name"
             else
                 run codex mcp remove "$name"
-                run codex mcp add "$name" -- "$command" "$@"
+                run codex mcp add "$name" ${MCP_ENV:+--env "$MCP_ENV"} -- "$command" "$@"
             fi
         else
-            run codex mcp add "$name" -- "$command" "$@"
+            run codex mcp add "$name" ${MCP_ENV:+--env "$MCP_ENV"} -- "$command" "$@"
         fi
     fi
     if have claude; then
         # User scope is global; never persist the auth-bearing ~/.claude.json.
-        if python3 -c 'import json,pathlib,sys; p=pathlib.Path.home()/".claude.json"; d=json.loads(p.read_text()).get("mcpServers",{}).get(sys.argv[1],{}) if p.exists() else {}; sys.exit(d.get("command") != sys.argv[2] or d.get("args",[]) != sys.argv[3:])' "$name" "$command" "$@"; then
+        if python3 -c 'import json,os,pathlib,sys; p=pathlib.Path.home()/".claude.json"; d=json.loads(p.read_text()).get("mcpServers",{}).get(sys.argv[1],{}) if p.exists() else {}; e=os.environ.get("MCP_ENV"); sys.exit(d.get("command") != sys.argv[2] or d.get("args",[]) != sys.argv[3:] or bool(e) and d.get("env") != dict([e.split("=",1)]))' "$name" "$command" "$@"; then
             say "ok: Claude MCP $name"
         else
             claude mcp remove --scope user "$name" 2>/dev/null || true
-            run claude mcp add --scope user "$name" -- "$command" "$@"
+            run claude mcp add --scope user "$name" ${MCP_ENV:+--env "$MCP_ENV"} -- "$command" "$@"
         fi
     fi
 }
@@ -230,7 +234,9 @@ if have nx-mcp; then
         add_mcp_if_missing nx-mcp "$(mise which nx-mcp --tool npm:nx-mcp)"
     fi
 fi
-have codebase-memory-mcp && add_mcp codebase-memory "$(mise where npm:codebase-memory-mcp)/bin/codebase-memory-mcp"
+# Outside /tmp: macOS purges it and strands the shared daemon. The directory must exist.
+mkdir -p -m 700 "$HOME/.local/state/cbm"
+have codebase-memory-mcp && MCP_ENV="CBM_RUNTIME_DIR=$HOME/.local/state/cbm" add_mcp codebase-memory "$(mise where npm:codebase-memory-mcp)/bin/codebase-memory-mcp"
 have playwright-mcp && add_mcp playwright "$(mise which playwright-mcp --tool npm:@playwright/mcp)"
 have brew && add_mcp homebrew "$(command -v brew)" mcp-server
 have codegraph && add_mcp codegraph "$(command -v codegraph)" serve

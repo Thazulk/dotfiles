@@ -303,6 +303,12 @@ bootstrap = (repo / "dot_local/scripts/executable_bootstrap-ai-toolstack").read_
 assert 'DESKTOP_SKIP_MCP="codegraph fff nx-mcp repowise"' in bootstrap
 assert "configure-agent-hooks" in bootstrap
 
+# Every codebase-memory client must share one daemon directory outside /tmp.
+assert 'MCP_ENV="CBM_RUNTIME_DIR=$HOME/.local/state/cbm" add_mcp codebase-memory' in bootstrap
+assert settings["env"]["CBM_RUNTIME_DIR"].endswith("/.local/state/cbm")
+assert 'CBM_RUNTIME_DIR="$HOME/.local/state/cbm"' in (repo / "dot_zprofile.tmpl").read_text()
+assert (repo / "dot_local/state/private_cbm/.keep").exists()
+
 # Route gate emits valid JSON without jq; enforcer accepts Claude and Codex transcripts.
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
