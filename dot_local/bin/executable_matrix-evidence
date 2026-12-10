@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Free, deterministic freshness check for ~/.claude/MODEL-MATRIX.md.
 
-No network, no model tokens. Prints NO CHANGES (exit 0) or a delta list
-(exit 1) so the weekly review only spends tokens when something moved.
+No model tokens. Uses local CLI catalog evidence; no inference probes.
+NO CHANGES (exit 0) covers local evidence only; scheduled external model,
+pricing and reliability reviews still run. A delta or unavailable check exits 1.
 """
 import os, re, subprocess, sys, datetime
+from pathlib import Path
 
 HOME = os.path.expanduser("~")
 MATRIX = f"{HOME}/.claude/MODEL-MATRIX.md"
@@ -14,7 +16,7 @@ deltas, checked = [], []
 
 def matrix_text():
     try:
-        return open(MATRIX).read()
+        return Path(MATRIX).read_text()
     except OSError:
         deltas.append(f"MISSING: {MATRIX} does not exist")
         return ""
@@ -25,7 +27,7 @@ M = matrix_text()
 
 def codex_models():
     try:
-        raw = open(f"{HOME}/.codex/models_cache.json").read()
+        raw = Path(f"{HOME}/.codex/models_cache.json").read_text()
     except OSError:
         return deltas.append("codex: models_cache.json unreadable")
     have = set(re.findall(r"gpt-\d+(?:\.\d+)?(?:-[a-z]+)*", raw))
@@ -36,27 +38,32 @@ def codex_models():
     for pinned in ("gpt-6.1-sol", "gpt-6-astra"):
         if pinned not in have:
             deltas.append(f"codex: matrix relies on `{pinned}` but it is absent from the local cache -- verify account access")
-    cfg = open(f"{HOME}/.codex/config.toml").read()
+    cfg = Path(f"{HOME}/.codex/config.toml").read_text()
     if re.search(r'^model\s*=\s*"gpt-5\.6', cfg, re.M):
         deltas.append("codex: config.toml default is a gpt-5.6-* model (documented regression) -- repin gpt-6.1-sol")
 
 
 def gemini_models():
     try:
-        out = subprocess.run(["agy", "models"], capture_output=True, text=True, timeout=60).stdout
-    except Exception as e:
-        return deltas.append(f"gemini: could not inspect Antigravity models ({e})")
+        result = subprocess.run(["agy", "models"], capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return deltas.append(f"gemini: Antigravity inspection unavailable ({type(e).__name__}); model availability unverified")
+    if result.returncode != 0:
+        return deltas.append(f"gemini: Antigravity inspection unavailable (exit {result.returncode}); model availability unverified")
+    out = result.stdout
     have = set()
     for line in out.splitlines():
         slug = line.split()[0] if line.strip().startswith("gemini-") else ""
         if not slug:
             continue
         have.add(re.sub(r"-(low|medium|high)$", "", slug))
+    if not have:
+        return deltas.append("gemini: Antigravity inspection unavailable (empty model catalog); model availability unverified")
     checked.append(f"gemini ids: {len(have)} found")
-    for used in re.findall(r"gemini-3\.[0-9]+-[a-z-]+", M):
-        base = re.sub(r"-(low|medium|high)$", "", used)
-        if base not in have:
-            deltas.append(f"gemini: matrix uses `{used}` but Antigravity does not offer it")
+    used_models = {re.sub(r"-(low|medium|high)$", "", used)
+                   for used in re.findall(r"gemini-3\.[0-9]+-[a-z-]+", M)}
+    for base in sorted(used_models - have):
+        deltas.append(f"gemini: matrix uses `{base}` but Antigravity does not offer it")
     normalized_matrix = M.lower().replace(" ", "-")
     adopted = [int(x) for x in re.findall(r"gemini-3\.(\d+)-flash", normalized_matrix)]
     adopted_max = max(adopted or [0])
@@ -91,4 +98,4 @@ if deltas:
     for d in deltas:
         print(f"  - {d}")
     sys.exit(1)
-print("\nNO CHANGES -- matrix is current, spend no tokens.")
+print("\nNO CHANGES -- local evidence unchanged; scheduled external review still required.")

@@ -35,9 +35,16 @@ Other repos keep the one-shot flow.
    `agent-quota`. The planner returns a short read-only plan: files/contracts,
    acceptance criteria, focused checks, risks and rollback. Send a self-contained
    brief (goal, absolute repo path, files, known failures, answer format); do not
-   delegate tiny local checks. If the planner is unavailable, say so and ask before
-   replacing it.
-2. **Implement.** Codex: `gpt-6.1-sol`, Astra for justified hard work. Claude: Sonnet 5,
+   delegate tiny local checks. If the requested peer hits a confirmed usage limit or
+   active cooldown, give the same role to a fresh host-native subagent without asking
+   (Codex subagent when Claude is limited, Claude subagent when Codex is limited):
+   scoped brief, read-only, matrix model; report it, count it within the attempt caps,
+   and do not call the limited peer again. An unknown quota estimate is not a limit.
+   If the host is limited too, checkpoint and report. Other planner failures: say so
+   and ask before replacing it.
+2. **Implement.** Codex: `gpt-6.1-sol`, Astra for justified hard work; optional
+   `gpt-6.2-sol` needs the stricter checks in `~/.claude/MODEL-MATRIX.md`, including an
+   independent read-only 6.1 Sol review. Claude: Sonnet 5,
    Opus 5 for hard work. One writer per worktree; preserve unrelated changes. Smallest
    complete scope; leave one runnable regression check for non-trivial logic. Before
    publishing, fetch the base and check `git merge-base --is-ancestor origin/<base> HEAD`;
@@ -46,8 +53,11 @@ Other repos keep the one-shot flow.
    Force-pushing published history needs explicit owner authorization.
 3. **Verify the delegated result.** The host reads the diff and runs the relevant
    checks itself; peer output is advice, not evidence. Never label unrun checks passing.
-4. **Bounded review.** One fresh review by the agent that did not implement
-   (`xreview` sends the diff blind; `/codex:review` from Claude). Classify findings as
+4. **Bounded review.** Mandatory before every PR, without a separate request: one
+   fresh review by the agent that did not implement, whichever agent started
+   (`xreview` sends the diff blind; `/codex:review` from Claude). A same-provider
+   subagent does not replace it: if that peer is limited, tell the user and wait for
+   the reset. Classify findings as
    fix / already fixed / incorrect / out of scope / needs information, with evidence.
    One fix pass and one follow-up review; do not rotate reviewers to evade the cap.
    Never weaken validation, security, accessibility or tests.

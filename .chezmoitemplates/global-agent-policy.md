@@ -14,8 +14,13 @@ constraints; more specific instructions refine these defaults.
   Antigravity is a separate client; do not assume a Gemini CLI integration controls it.
 - Before broad or expensive delegation, run `agent-quota`, then choose the class
   with `agent-route cheap|code|review|hard|long|orchestrate`. Unknown quota is unknown,
-  not proof of available capacity. Stop on auth or rate-limit failures; do not
-  repeatedly retry or recursively delegate.
+  not proof of available capacity. Stop on auth failures; do not repeatedly retry
+  or recursively delegate. On a confirmed peer usage limit or active cooldown (an
+  unknown quota estimate is not one), give that role to a fresh host-native subagent
+  without asking: Codex subagent for Claude, Claude subagent for Codex. Same scoped
+  brief, matrix model, read-only planning/review, existing attempt caps and gates;
+  report the substitution, never probe the limited peer again or add a paid route.
+  If the host cannot delegate either, checkpoint and report the blocker.
 - Send scoped prompts containing goal, absolute repo path, relevant files/context,
   known failures, constraints, and expected answer format. Use `agent-ask-claude`,
   `agent-ask-gemini`, or `agent-ask-codex` as the route suggests. Verify peer
@@ -35,11 +40,21 @@ constraints; more specific instructions refine these defaults.
   Claude routes use Haiku 4.5 for cheap, Sonnet 5 for code/long, Opus 5 for review/hard;
   inside a Claude session prefer a subagent with that model over a peer call.
   GPT-6.1 Terra is a candidate only, pending access and representative-task checks.
+  GPT-6.2 Sol may implement explicitly scoped work only with an independent read-only
+  GPT-6.1 Sol review before acceptance; it is never the default.
+- Codex only, until 2027-01-01 00:00 Europe/Budapest: use Fast mode for supported Codex
+  runs, including Codex subagents and Codex calls from Claude; keep the selected model
+  and effort, never Ultrafast. If Fast is unavailable, report it and use Standard.
 - Prefer installed authenticated CLIs, then available API/MCP connectors; use the
   browser for gaps, login, visual verification, or an explicit user request.
 - Claude calls Codex through its installed app-server plugin or `agent-ask-codex`;
   Codex calls Claude through `agent-ask-claude`. Do not configure `codex mcp-server`.
   Claude MCP exposes tools, not a live model conversation.
+- Codex runs `agent-ask-claude` outside its sandbox (plain flags match its rules, else
+  approved host execution with `sandbox_permissions="require_escalated"`); exit 77 means
+  the seatbelt sandbox blocked it. A sandbox-only Claude auth failure is unverified, not a
+  sign-out: confirm with host `claude auth status` before asking for login. Never copy
+  credentials or auto-login; if approval is denied, report the blocker.
 - Plan-then-implement (`agent-workflow` skill): by default Claude plans and Codex
   implements, started from either host — in Claude, plan here and delegate with
   `agent-ask-codex --write` or `/codex:rescue`; in Codex, get the plan from
@@ -50,6 +65,11 @@ constraints; more specific instructions refine these defaults.
   the user's request. `xreview [--staged|--range REF] [--peer claude|codex|gemini]`
   sends a diff blind to the other agent for one review pass. Keep the Codex plugin's
   automatic stop-review off. Report peer calls as `-> <agent>: <task>` / `<- <agent>: <verdict>`.
+- Before every PR, the agent that did not implement the change blind-reviews it, whichever
+  agent started the task (`xreview --range <base>..HEAD`). This is a standing pre-PR step
+  and needs no separate request. Check `agent-quota` first; if the peer is near its limit,
+  tell the user and wait for the reset instead of skipping the review. The usage-limit
+  subagent fallback does not replace this cross-agent review.
 - Keep `~/.claude/MODEL-MATRIX.md` as the routing matrix. Run `matrix-evidence`
   before spending model tokens on matrix updates.
 

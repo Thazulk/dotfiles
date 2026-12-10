@@ -18,8 +18,8 @@ Plan-then-implement (upstream "Claude plans, Codex implements") runs from either
 see the `agent-workflow` skill. Claude host: plan in-session, delegate implementation with
 `agent-ask-codex --write` or `/codex:rescue`. Codex host: plan via `agent-ask-claude`,
 implement in-session. Roles swap on request or when `agent-route` puts the peer first.
-Upstream Oktatron delivery skills, mini `toolkit-sync`, `agent-failover`/QA standby and
-`agent-health` v2 are not imported (host/organization specific).
+Upstream Oktatron delivery/`pr-review` skills and review-authority doc, mini `toolkit-sync`,
+`agent-failover`/QA standby and `agent-health` v2 are not imported (host/organization specific).
 
 
 
@@ -61,3 +61,52 @@ Gemini notes:
 - `agent-route` skips routes whose CLI is missing (Gemini: `node` with an API key, else `gemini`) and makes no live provider calls; `AGENT_ROUTE_LIVE_PROBE=1` re-enables the Codex probe when its quota looks exhausted. Exit 1 when no route is available.
 - Use `agent-ask-gemini` for reliable headless Gemini advice from Codex or Claude.
 - Repair interactive Gemini CLI separately only if interactive Gemini is needed.
+- Antigravity Free now lists Hydrogen only (local catalog/vendor docs checked 2026-12-07). Do not call the removed Antigravity Flash slugs. `agent-ask-gemini` and `xreview --peer gemini` keep their existing Flash API/CLI default; catalog visibility does not prove generation quota or project reliability. Hydrogen remains a validation candidate, not an automatic route replacement. No Pro/Neon billing change.
+
+## Peer usage-limit fallback
+
+A confirmed usage limit on the requested peer triggers a fresh **host-native
+subagent**, without asking for confirmation: Codex uses a Codex subagent instead
+of Claude; Claude uses a Claude subagent instead of Codex. This is a host
+delegation rule, not a shell helper pretending to spawn a native subagent.
+An unknown quota estimate alone is not a confirmed limit. Honor active limit
+cooldowns; do not repeatedly probe the blocked peer. Give the subagent the
+original role and a self-contained brief; planning/review is read-only. Keep
+matrix models, attempt caps and required CI/QA/external review gates. Report
+the substitution. If the host is limited too or cannot spawn a subagent, preserve
+a checkpoint and report the blocker. Do not enable a new paid route.
+
+Local rule: the mandatory pre-PR blind review by the agent that did not implement
+is cross-provider evidence, so a same-provider subagent does not replace it. If
+that peer is limited, tell the user and wait for its reset.
+
+## Codex sandbox to Claude
+
+Codex runs `agent-ask-claude` outside its sandbox: plain-flag calls match
+`~/.codex/rules/agent-routing.rules`; otherwise use approved host execution
+(`sandbox_permissions="require_escalated"`). Keep Claude in read-only plan mode
+unless `--write` was approved. On macOS, the seatbelt sandbox cannot access the
+host Claude session; `agent-ask-claude` and `xreview`'s Claude peer return **77**
+before launching Claude, with an explicit escalation instruction. No arguments
+still returns usage exit **2**. The helpers do not self-escape or remove sandbox
+environment flags; host execution remains subject to approval.
+
+A sandboxed `claude auth status` can falsely report signed out. Treat that as
+unverified and check status through authorized host execution before requesting
+login. Do not copy Keychain values, tokens or auth files into the sandbox, change
+credentials, or start automatic login/refresh loops. If approved execution is
+unavailable or denied, report the access blocker; preserve the peer quota
+fallback and project authorization gates. A metadata check is not an inference test.
+
+## Claude login reliability
+
+Use the [supported native CLI](https://code.claude.com/docs/en/setup), not a
+launcher into Claude Desktop's private bundled executable. Preserve existing
+settings and Keychain credentials; authenticate separately on each device.
+Native CLI and Desktop may still share login state, so this does not establish
+that an upstream refresh failure is fixed. `claude auth status` reports stored
+login metadata only; it does not verify inference or candidate-model access.
+Avoid periodic login-status polling or custom token-refresh loops; diagnose a
+failed normal request instead. After repairing a login, restart stale idle
+sessions before retrying; do not kill active work or delete credentials. MCP
+service authorization is separate from Claude login.

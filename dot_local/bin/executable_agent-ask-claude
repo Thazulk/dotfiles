@@ -49,6 +49,13 @@ done
 [[ "$step" == "approve" && "$first" != "--write" ]] && { echo "${0##*/}: --approve implements, so --write must come first" >&2; exit 2; }
 [[ "$step" == "plan" ]] && mode="plan"  # CLAUDE_PERMISSION_MODE must not widen a plan run
 
+# macOS Codex seatbelt cannot use the host Claude session. Let the caller
+# request approved host execution; this helper never escapes the sandbox.
+if [[ "${CODEX_SANDBOX:-}" == seatbelt ]]; then
+  echo 'agent-ask-claude: Codex seatbelt sandbox cannot access the host Claude session. Call it with plain flags so ~/.codex/rules/agent-routing.rules allows it, or request approved host execution with sandbox_permissions=require_escalated, then rerun this helper.' >&2
+  exit 77
+fi
+
 if [[ $# -eq 1 && -f "$1" ]]; then
   prompt="$(cat "$1")"
 else

@@ -109,6 +109,11 @@ case "$PEER" in
       | sed -n '/^codex$/,$p' | sed '1d'
     ;;
   claude)
+    # Same guard as agent-ask-claude: a seatbelt `claude -p` falsely looks signed out.
+    if [ "${CODEX_SANDBOX:-}" = seatbelt ]; then
+      echo "xreview: Codex seatbelt sandbox cannot access the host Claude session. Rerun xreview through approved host execution (sandbox_permissions=require_escalated)." >&2
+      exit 77
+    fi
     printf '%s' "$PROMPT" | run_with_timeout 600 claude -p --permission-mode plan 2>&1
     ;;
   gemini)

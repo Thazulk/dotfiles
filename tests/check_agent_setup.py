@@ -326,4 +326,57 @@ with tempfile.TemporaryDirectory() as directory:
     out = subprocess.run(enforce, env=env, input=json.dumps(stop), capture_output=True, text=True, check=True)
     assert json.loads(out.stdout)["decision"] == "block"
 
+# Codex seatbelt cannot reach the host Claude session: fail fast with 77, never call claude.
+with tempfile.TemporaryDirectory() as directory:
+    root = Path(directory)
+    (root / "claude").write_text("#!/bin/sh\necho CALLED\n")
+    (root / "claude").chmod(0o755)
+    env = os.environ | {"PATH": f"{root}{os.pathsep}{os.environ['PATH']}", "CODEX_SANDBOX": "seatbelt", "AGENT_DELEGATION_DEPTH": "0"}
+    ask = lambda *argv: subprocess.run(["bash", str(repo / "dot_local/bin/executable_agent-ask-claude"), *argv],
+                                       env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    blocked = ask("review x")
+    assert blocked.returncode == 77 and "require_escalated" in blocked.stderr and "CALLED" not in blocked.stdout, blocked
+    assert ask().returncode == 2  # usage still wins
+    review = subprocess.run(["bash", str(repo / "dot_local/bin/executable_xreview"), "--peer", "claude", "-"], env=env,
+                            input="+x = 1\n", capture_output=True, text=True)
+    assert review.returncode == 77 and "CALLED" not in review.stdout, review
+    env["CODEX_SANDBOX"] = "workspace-write"
+    assert "CALLED" in ask("review x").stdout
+
+# matrix-evidence: a failed/empty Antigravity catalog is unverified, never a removal;
+# NO CHANGES still leaves the scheduled external review.
+with tempfile.TemporaryDirectory() as directory:
+    home = Path(directory)
+    (home / ".claude").mkdir()
+    (home / ".codex").mkdir()
+    (home / "bin").mkdir()
+    import datetime
+    (home / ".claude/MODEL-MATRIX.md").write_text(f"<!-- verified: {datetime.date.today()} -->\ngpt-6.1-sol gpt-6-astra gemini-3.8-flash-high\n")
+    (home / ".codex/models_cache.json").write_text('{"models": ["gpt-6.1-sol", "gpt-6-astra"]}')
+    (home / ".codex/config.toml").write_text('model = "gpt-6.1-sol"\n')
+    env = os.environ | {"HOME": directory, "PATH": f"{home / 'bin'}{os.pathsep}{os.environ['PATH']}"}
+    def evidence(agy):
+        (home / "bin/agy").write_text(f"#!/bin/sh\n{agy}\n")
+        (home / "bin/agy").chmod(0o755)
+        return subprocess.run(["python3", str(repo / "dot_local/bin/executable_matrix-evidence")], env=env, capture_output=True, text=True)
+    for agy in ("echo private error >&2; exit 1", "exit 0"):
+        out = evidence(agy)
+        assert out.returncode == 1 and "inspection unavailable" in out.stdout, out
+        assert "does not offer" not in out.stdout and "private error" not in out.stdout, out.stdout
+    out = evidence("echo 'gemini-3.8-flash-high Available'")
+    assert out.returncode == 0 and "scheduled external review still required" in out.stdout, out
+
+# Upstream 2026-11/12 rules: peer-limit subagent fallback (not for the pre-PR cross review),
+# Codex-to-Claude host execution, optional 6.2 Sol with independent review, temporary Codex Fast.
+policy = (repo / ".chezmoitemplates/global-agent-policy.md").read_text()
+assert "host-native subagent" in policy and "does not replace this cross-agent review" in policy
+assert "require_escalated" in policy and "exit 77" in policy
+assert "GPT-6.2 Sol" in policy and "2027-01-01" in policy
+workflow = (repo / ".chezmoitemplates/agent-workflow.md").read_text()
+assert "host-native subagent" in workflow and "same-provider" in workflow and "gpt-6.2-sol" in workflow
+assert "Temporary Fast mode" in model_matrix and "gpt-6.2-sol" in model_matrix and "Peer-limit fallback" in model_matrix
+routes_doc = (repo / "dot_claude/agent-routing-toolkit-docs/AGENT-ROUTES.md").read_text()
+for section in ("## Peer usage-limit fallback", "## Codex sandbox to Claude", "## Claude login reliability", "Hydrogen"):
+    assert section in routes_doc, section
+
 print("ok: config preservation/idempotence and agent-routing-toolkit checks")

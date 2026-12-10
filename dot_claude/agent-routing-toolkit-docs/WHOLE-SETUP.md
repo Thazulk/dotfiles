@@ -88,7 +88,7 @@ The prompt should be self-contained: goal, repo/path, relevant files, known fail
 |---|---|---|
 | `agent-route` | Choosing the agent/model chain | Reads `~/.claude/MODEL-MATRIX.md` |
 | `agent-quota` | Checking current Codex/Claude/Gemini usage evidence | Uses local session/transcript records |
-| `matrix-evidence` | Offline freshness check for model matrix | Run before spending tokens on model-matrix research |
+| `matrix-evidence` | Local CLI/catalog freshness check; no inference | Run first; NO CHANGES never skips the scheduled external model/pricing/reliability review. Failed/empty Antigravity catalogs are unverified, not removals |
 | `agent-ask-codex` | Asking Codex from Claude or another shell agent | Wraps `codex exec`; read-only unless `--write` comes first |
 | `agent-ask-claude` | Asking Claude from Codex or another shell agent | Plan mode unless `--write` comes first; set `CLAUDE_MAX_BUDGET_USD` only when an explicit API-equivalent budget is intended |
 | `claude-statusline-quota` | Claude plan % for `agent-quota`/`agent-route` | Claude Code status line; caches `rate_limits` in `~/.cache/agent-route/` |
