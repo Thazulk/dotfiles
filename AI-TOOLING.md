@@ -85,6 +85,15 @@ codebase-memory, CodeGraph, Repowise, Playwright, Nx, DDGS és Homebrew MCP-ket.
 FFF opcionálisan telepíthető; Clockifyhoz `CLOCKIFY_API_KEY` kell.
 A regisztráció, a működő kapcsolat és a sikeres hitelesítés külön ellenőrzés.
 
+Claude a claude.ai connectorokat (Atlassian, Figma, Google) maga hozza, és a tool-sémákat
+igény szerint tölti be. Codex minden bekapcsolt szerver sémáját minden körben elküldi,
+ezért a bootstrap az Atlassiant és a Figmát Codexbe alapból kikapcsolva veszi fel
+(`codex mcp add --url`, OAuth-bejelentkezéssel). Bekapcsolás profillal:
+`codex -p jira` (Atlassian), `codex -p ui` (Figma); a profilok a `~/.codex/<név>.config.toml`
+fájlok. Eseti bekapcsolás: `codex -c mcp_servers.<név>.enabled=true`. A Google Drive/Docs/
+Sheets/Slides MCP nem támogat dinamikus kliensregisztrációt, Codexhez saját Google
+OAuth-kliens kellene; ezért ott nincs.
+
 Claude Desktop nem rendelkezik projekt-cwd-vel, ezért oda nem kerül CodeGraph,
 FFF, Nx vagy Repowise. Ha Desktop fut a bootstrap alatt, a memóriából visszaírhatja
 régi konfigurációját: be kell zárni, majd újrafuttatni a bootstrapet.

@@ -154,6 +154,26 @@ print("ok: Codex MCP clockify-mcp")
 PY
 }
 
+add_codex_remote_mcp() {
+    have codex || return 0
+    if codex mcp get "$1" --json >"$mcp_tmp" 2>/dev/null; then
+        say "ok: Codex MCP $1"
+        return 0
+    fi
+    run codex mcp add "$1" --url "$2"
+    run python3 - "$1" <<'PY'
+import os
+import sys
+from pathlib import Path
+
+path = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex")) / "config.toml"
+header = f"[mcp_servers.{sys.argv[1]}]"
+lines = path.read_text().splitlines()
+lines.insert(lines.index(header) + 1, "enabled = false")
+path.write_text("\n".join(lines) + "\n")
+PY
+}
+
 add_claude_clockify() {
     [[ -n "${CLOCKIFY_API_KEY:-}" ]] || return 0
     have claude || return 0
@@ -243,6 +263,8 @@ have codegraph && add_mcp codegraph "$(command -v codegraph)" serve
 have ddgs && add_mcp ddgs "$(mise which ddgs --tool pipx:ddgs)" mcp
 have repowise && add_mcp repowise "$(mise which repowise --tool pipx:repowise)" mcp
 have fff-mcp && add_mcp fff "$(command -v fff-mcp)"
+add_codex_remote_mcp atlassian https://mcp.atlassian.com/v2/mcp
+add_codex_remote_mcp figma https://mcp.figma.com/mcp
 
 if [[ "${TOOLSTACK_ENABLE_FFF:-0}" == "1" ]] && ! have fff-mcp; then
     say "+ install fff-mcp"

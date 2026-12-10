@@ -36,6 +36,11 @@ assert "have brew" in (repo / "dot_local/scripts/executable_bootstrap-ai-toolsta
 assert "mcp-server" in (repo / "dot_local/scripts/executable_bootstrap-ai-toolstack").read_text()
 assert "Claude Desktop MCP" in (repo / "dot_local/scripts/executable_bootstrap-ai-toolstack").read_text()
 assert "codex_plugin_id superpowers" in (repo / "dot_local/scripts/executable_bootstrap-ai-toolstack").read_text()
+bootstrap_sh = (repo / "dot_local/scripts/executable_bootstrap-ai-toolstack").read_text()
+for name, url in [("atlassian", "https://mcp.atlassian.com/v2/mcp"), ("figma", "https://mcp.figma.com/mcp")]:
+    assert f"add_codex_remote_mcp {name} {url}" in bootstrap_sh
+for profile, server in [("jira", "atlassian"), ("ui", "figma")]:
+    assert f"[mcp_servers.{server}]\nenabled = true" in (repo / f"dot_codex/{profile}.config.toml").read_text()
 assert "superpowers@claude-plugins-official" in (repo / "dot_local/scripts/executable_bootstrap-ai-toolstack.ps1").read_text()
 for file in [
     "agent-ask-codex",
