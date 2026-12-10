@@ -82,3 +82,7 @@ if command -v brew >/dev/null 2>&1; then
   unset _fzf_tab_root
 fi
 {{- end }}
+# Supabase CLI/MCP token from the macOS Keychain; nothing secret lives in this file.
+{{ if eq .chezmoi.os "darwin" -}}
+export SUPABASE_ACCESS_TOKEN="$(security find-generic-password -a "$USER" -s supabase-access-token -w 2>/dev/null)"
+{{ end -}}
