@@ -1,3 +1,4 @@
+<!-- 2026-12-13: Google AI Pro active; Antigravity CLI 1.5.30 catalog, quota windows, read-only enforcement and Neon/Hydrogen generation checked on this account; project reliability unverified. -->
 <!-- Partial verification 2026-12-07: local Antigravity catalog and vendor Free-plan availability changed; Flash API/free-tier rates unchanged; candidate inference and comparative project reliability remain unverified. -->
 <!-- verified: 2026-09-11 -->
 <!-- OpenAI prices and model IDs verified: 2026-09-23; Codex ChatGPT access checked: 2026-09-23 -->
@@ -10,13 +11,13 @@
 # Model Matrix
 <!-- Partial review 2026-11-30: GPT-6.2 API/credit rates and local Codex catalog, current Claude/Gemini catalogs/pricing/lifecycle and published coding evidence checked; account inference and comparative project reliability remain unverified. -->
 
-## Local policy: equal Codex and Claude entry points
+## Local policy: equal Codex, Claude and Gemini entry points
 
-Codex and Claude are equal primary agents. Continue implementation in the current
+Codex, Claude and Gemini (`agy`) are equal primary agents. Continue implementation in the current
 session with its selected model. Use the other agent for independent advice; never
 self-delegate. The upstream routing tables below describe model choices and peer
 fallbacks, not a requirement to switch from Claude to Codex.
-Use `agent-route <class> --agent codex|claude` (or `AGENT_ROUTING_AGENT`);
+Use `agent-route <class> --agent codex|claude|gemini` (or `AGENT_ROUTING_AGENT`);
 session environment is detected when available. Both helpers default to read-only
 (Claude plan mode, Codex read-only sandbox); `--write` as the first argument delegates
 edits behind an approval rule. `agent-route --peer` prints the peer command; above
@@ -32,19 +33,26 @@ Shared by Claude Code and Codex. Pick the cheapest row that clears the task's re
 
 | Class | Use for | Primary | Fallback 1 | Fallback 2 |
 |---|---|---|---|---|
-| `cheap` | renames, formatting, boilerplate, log triage, bulk mechanical edits | **Claude Haiku 4.5** | Gemini 3.8 Flash | Codex gpt-6.1-sol |
+| `cheap` | renames, formatting, boilerplate, log triage, bulk mechanical edits | **Claude Haiku 4.5** | Gemini 4 Hydrogen | Codex gpt-6.1-sol |
 | `code` | features, bugfixes, refactors — the default | **Codex gpt-6.1-sol** | Codex gpt-6-astra for high-value implementation/review | Claude Sonnet 5 |
 | `review` | code/PR review, final review, regression checks | **Codex gpt-6.1-sol** | Codex gpt-6-astra when deeper analysis is needed | Claude Opus 5 |
 | `hard` | architecture, tricky debugging, complex security analysis | **Codex gpt-6-astra** | Claude Opus 5 | Codex gpt-6.1-sol |
 | `long` | long-running implementation, whole-repo sweeps, long-context reads | **Codex gpt-6.1-sol** | Claude Sonnet 5 | Claude Opus 5 |
 | `orchestrate` | coordinating subagents, implementation/review loops, multi-agent decisions | **Codex gpt-6-astra** | Codex gpt-6.1-sol | Claude Opus 5 |
 
+Gemini is the third provider (user-selected 2026-12-13): Gemini 4 Neon closes the `code`, `review`,
+`hard` and `long` chains and may implement with `--write`; Codex or Claude reviews its diff. Without
+`agy`, Gemini 3.8 Flash (API/gemini CLI) stands in read-only for `cheap`, `code` and `long`.
+
 ## Cost per 1M tokens (in/out; verification dates above)
 
 | Model | In | Out | Context | Note |
 |---|---|---|---|---|
 | Codex gpt-6-luna | $0.10 | $0.50 | 1.05M | cheap/high-volume candidate; ChatGPT Codex account returns 400, so not routed |
-| Gemini 3.8 Flash | $0.75 | $3.75 | 1M | API free tier listed; absent from current Antigravity Free catalog; intro API pricing through 2026-12-31 |
+| Gemini 3.8 Flash | $0.75 | $3.75 | 1M | API/gemini-CLI fallback when `agy` is missing; absent from the Antigravity Pro catalog; intro API pricing through 2026-12-31 |
+| Gemini 4 Hydrogen | $1.50 | $7.50 | 1M | `cheap` fallback; on the AI Pro plan via `agy` |
+| Gemini 4 Neon | $3.00 | $15.00 | 1M | Gemini default; on the AI Pro plan via `agy`; no API free tier |
+| Gemini 4 Carbon | $4.00 | $20.00 | 1M | on the AI Pro plan, not routed: Neon scores as high for less quota |
 | Claude Haiku 4.5 | $1.00 | $5.00 | 200K | only non-1M Claude |
 | Codex gpt-6.1-terra | $1.00 | $5.00 | 500K local / 1.05M API | optional scoped-fix/visual-reasoning candidate; not automatically routed |
 | Codex gpt-6-sol | $2.00 | $10.00 | 1.05M | optional coding candidate; ChatGPT Codex account returns 400, so not routed |
@@ -85,6 +93,8 @@ Review default, user-selected 2026-10-09: use `agent-route review` and GPT-6.1 S
 4. Start at the right class, then escalate only when output fails a real check.
 5. Prefer one well-scoped call at high effort over three retries at low effort; retries cost more than the tier upgrade.
 
+2026-12-13 Google AI Pro (user-selected subscription; supersedes the Antigravity parts of the 2026-12-07 note below): `agy models` lists `gemini-4-neon`, `gemini-4-carbon`, `gemini-4-hydrogen` (low/medium/high, Neon and Hydrogen also xhigh), `gemini-pro-orchestrator`, `gemini-pro-orchestrator-neon`, `gemini-pro-orchestrator-argon`, and Claude Opus/Sonnet 5.5. Gemini models share one 5-hour and one weekly window, and the Claude models have their own; cheaper models drain a window more slowly. `agent-quota` reads these from `agy usage --json`. Neon is the Gemini default because [Artificial Analysis](https://artificialanalysis.ai/models/gemini-4-neon) rates it 62 at xhigh and 60 at high versus 60 for [Carbon](https://artificialanalysis.ai/models/gemini-4-carbon) at high, at a lower [list price](https://aistudio.google.com/docs/pricing). These are vendor-neutral aggregates, not results on our projects, so Codex and Claude keep the primary routes. `agent-ask-gemini` is read-only by default; `--write` runs agy's auto mode with network and all MCP servers, checked on macOS with agy 1.5.30. Purchased AI credits stay off. The [Antigravity terms](https://antigravity.google/terms) let Google use interactions to improve its models unless the account opts out in settings; check that before sending private code.
+
 2026-12-07 surface-specific availability: the installed `agy models` catalog now lists only `gemini-4-hydrogen-low`, `gemini-4-hydrogen-medium`, `gemini-4-hydrogen-high` and `gemini-4-hydrogen-xhigh`; the former Antigravity Flash slugs are absent. [Google's model table](https://antigravity.google/docs/models/) places Flash on Enterprise only and Hydrogen on Free/Plus, with a capacity-dependent weekly quota described in [Plans](https://antigravity.google/docs/plans/). Do not request the removed Antigravity Flash slugs. Keep the existing `gemini-3.8-flash` API/helper route: Antigravity catalog absence is not API retirement. Hydrogen is a potential read-first replacement, not an automatic promotion; validate project reliability before changing that route. No Pro/Neon billing change is authorized.
 
 OpenAI Standard short-context prices above are per 1M input/output tokens. GPT-6 Sol and Luna are listed in the local cache and official API catalog, but neither is usable through this machine's current ChatGPT-backed Codex CLI. The cache is not proof of account access.
@@ -101,7 +111,7 @@ OpenAI Standard short-context prices above are per 1M input/output tokens. GPT-6
 | `claude-opus-5-5` | independent planning, coding, review | 2026-11-16: exact ID present in installed Claude 2.1.325; $4 input / $20 output per MTok; inference/account access and comparative project reliability unverified |
 | `claude-sonnet-5-5` | ordinary Claude coding/review fallback after a representative comparison | 2026-11-16: exact ID present in installed Claude 2.1.325; $2 input / $10 output per MTok; no automatic route change; inference/account access and project reliability unverified |
 | `claude-haiku-5-5` | bounded cheap tasks with deterministic validation | 2026-11-16: exact ID present in installed Claude 2.1.325; $0.10 input / $0.50 output per MTok up to 100K input, $0.50 / $2.50 above 100K; inference/account access and project reliability unverified |
-| `gemini-4-hydrogen` | read-first analysis and a potential Flash peer replacement after matched-task checks | 2026-11-16: account Models API GET returns the exact ID with generateContent support; API free tier listed, paid $1.50 input / $7.50 output per MTok; 2026-12-07: exact Antigravity low/medium/high/xhigh slugs in local catalog; vendor lists Free-plan access with weekly limits; remaining account allocation, generation and project reliability unverified; no automatic route change |
+| `gemini-4-hydrogen` | read-first analysis and a potential Flash peer replacement after matched-task checks | 2026-11-16: account Models API GET returns the exact ID with generateContent support; API free tier listed, paid $1.50 input / $7.50 output per MTok; 2026-12-07: exact Antigravity low/medium/high/xhigh slugs in local catalog; vendor lists Free-plan access with weekly limits; remaining account allocation, generation and project reliability unverified; 2026-12-13: generation works on AI Pro; now the `cheap` fallback |
 | `claude-fable-5-2` | difficult reasoning or long-running work where existing choices fall short | 2026-11-16: login repaired and planning works; this exact model's generation access remains unverified; routed as requested |
 | `claude-mythos-5-2` | corresponding Mythos work for verified organizations | 2026-11-16: login repaired; organization/model entitlement unverified; explicit selection only |
 

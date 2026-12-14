@@ -84,7 +84,7 @@ Optional integrations are off by default and enabled through environment variabl
 | `TOOLSTACK_ENABLE_HEADROOM=1` | Run `headroom install apply` |
 | `TOOLSTACK_NX_WORKSPACE=<path>` | Pin the `nx-mcp` server to a workspace |
 | `CLOCKIFY_API_KEY=<key>` | Register the Clockify MCP server |
-| `GEMINI_API_KEY=<key>` | Enable `agent-ask-gemini` (also read from the keychain) |
+| `GEMINI_API_KEY=<key>` | Fallback for `agent-ask-gemini` without `agy` (also read from the keychain) |
 
 On macOS, `~/Library/LaunchAgents/com.thazulk.ai-toolstack-update.plist` runs the refresh every morning at 08:30.
 
@@ -212,11 +212,12 @@ TOOLSTACK_SKIP_MISE=1 bootstrap-ai-toolstack
 | `agent-ask-codex` | Scoped headless Codex call; read-only unless `--write` comes first |
 | `agent-ask-claude` | Scoped headless Claude call; plan mode unless `--write` comes first |
 | `claude-statusline-quota` | Claude Code status line that caches plan usage for `agent-quota` |
-| `agent-ask-gemini` | Scoped Gemini call for large-context reads |
+| `agent-ask-gemini` | Scoped headless Gemini call through `agy` (run `agy login` once); read-only unless `--write` comes first |
 | `codegraph`, `codeburn` | Wrappers that run the mise-installed binaries; `codegraph` bypasses the npm 0.2.1 launcher, which recurses |
 | `matrix-evidence` | Offline freshness check for `~/.claude/MODEL-MATRIX.md` |
 | `configure-agent-defaults` | Merges tracked Codex defaults into local config |
 | `configure-agent-hooks` | Registers shared hooks in Codex without dropping unrelated ones |
+| `agy-hook.py` | Runs the shared routing hooks below inside the Antigravity CLI |
 | `route-gate.sh`, `route_enforce.py`, `cbm-*` | Hooks that force a routing decision and code-discovery order |
 
 ### MCP servers

@@ -1,12 +1,12 @@
 # Agent Routes
 
-## Local policy: equal Codex and Claude entry points
+## Local policy: equal Codex, Claude and Gemini entry points
 
-Codex and Claude are equal primary agents. Continue implementation in the current
+Codex, Claude and Gemini (`agy`) are equal primary agents. Continue implementation in the current
 session with its selected model. Use the other agent for independent advice; never
 self-delegate. The upstream routing tables below describe model choices and peer
 fallbacks, not a requirement to switch from Claude to Codex.
-Use `agent-route <class> --agent codex|claude` (or `AGENT_ROUTING_AGENT`);
+Use `agent-route <class> --agent codex|claude|gemini` (or `AGENT_ROUTING_AGENT`);
 session environment is detected when available. Both helpers default to read-only
 (Claude plan mode, Codex read-only sandbox); `--write` as the first argument delegates
 edits behind an approval rule. `agent-route --peer` prints the peer command; above
@@ -36,11 +36,11 @@ Fast helpers:
   sandbox (network, `~/.claude`) and prompts for `agent-ask-claude --write`; Claude settings
   allow the helpers and ask for `agent-ask-codex --write`. Pass flags, not `VAR=value`
   prefixes: env-prefixed commands never match these rules.
-- Ask Gemini: `agent-ask-gemini <prompt-or-file>` (default model `gemini-3.8-flash`; API transport with `GEMINI_API_KEY`/`GOOGLE_API_KEY` or macOS Keychain `agent-gemini-api-key`, else the native `gemini` CLI login; `GEMINI_TRANSPORT=api|cli` forces one; home `.env` files are never read)
+- Ask Gemini: `agent-ask-gemini [--write] [--plan|--approve ID] [--model M] [--effort E] [--cd DIR] <prompt-or-file>`, read-only unless `--write` comes first (agy only). Uses the Antigravity CLI (`agy`, Google AI Pro login, default `gemini-4-neon` at high effort) when installed. Otherwise `gemini-3.8-flash` over `GEMINI_API_KEY`/`GOOGLE_API_KEY` or macOS Keychain `agent-gemini-api-key`, else the native `gemini` CLI login (`GEMINI_TRANSPORT=agy|api|cli` forces one; home `.env` files are never read)
 
 Routing defaults:
 
-- Cheap sanity: Claude Haiku first; Gemini Flash or Codex as fallbacks.
+- Cheap sanity: Claude Haiku first; Gemini 4 Hydrogen or Codex as fallbacks.
 - Code implementation: Codex first.
 - Claude-to-Codex: use `agent-ask-codex` for fast Codex CLI advice/execution from Claude. Default sandbox is read-only; pass `--write` first only when edits are intended.
 - Codex-to-Claude: `agent-ask-claude` mirrors it: plan mode by default, `--write` runs Claude in `auto` permission mode (`CLAUDE_WRITE_MODE` overrides).
@@ -58,10 +58,20 @@ Shared memory:
 
 Gemini notes:
 
-- `agent-route` skips routes whose CLI is missing (Gemini: `node` with an API key, else `gemini`) and makes no live provider calls; `AGENT_ROUTE_LIVE_PROBE=1` re-enables the Codex probe when its quota looks exhausted. Exit 1 when no route is available.
+- `agent-route` skips routes whose CLI is missing (Gemini: `agy`, else `node` with an API key, else `gemini`) and makes no model calls (the Gemini quota comes from a short `agy usage` lookup); `AGENT_ROUTE_LIVE_PROBE=1` re-enables the Codex probe when its quota looks exhausted. Exit 1 when no route is available.
 - Use `agent-ask-gemini` for reliable headless Gemini advice from Codex or Claude.
 - Repair interactive Gemini CLI separately only if interactive Gemini is needed.
-- Antigravity Free now lists Hydrogen only (local catalog/vendor docs checked 2026-12-07). Do not call the removed Antigravity Flash slugs. `agent-ask-gemini` and `xreview --peer gemini` keep their existing Flash API/CLI default; catalog visibility does not prove generation quota or project reliability. Hydrogen remains a validation candidate, not an automatic route replacement. No Pro/Neon billing change.
+- Google AI Pro is active since 2026-12-13. Sign in with `agy login`, check with `agy login --status`, `agy models` and `agy usage`; `agent-quota` shows the 5-hour and weekly Gemini windows.
+- A signed-out `agy` is an error, not a reason to fall back: Neon over an API key is billed per token.
+- Read-only runs block writes and shell with per-run deny rules, not `--mode plan`: plan mode tries to save a plan file instead of answering.
+- Read-only runs have file, web and code-intelligence MCP access but no shell: agy's sandbox always leaves the working directory writable. Connectors and servers that change outside state (Atlassian, Figma, Postman, Homebrew, Playwright) need `--write`.
+- `--write` runs `--mode auto`, the counterpart of Claude's auto mode: sandboxed commands with network, git dir read-only, all MCP servers. As with Claude, the file tool is not confined to the repo (a probe could write into `$HOME`), so read the diff and the report.
+- A blocked action can end a headless run with exit 0 and no answer; the helper turns that into exit 1. Check `git diff` for partial edits.
+- `bootstrap-ai-toolstack` registers the MCP servers in agy, imports the Claude Code plugins (`agy plugin import claude`) and allows the routing helpers; delegated `--write` edits ask first. Policy, skills and hooks come from `dot_gemini`.
+- Remote connectors need one sign-in each: start `agy`, then `/mcp` for Atlassian (choose the server, Authenticate) and `/plugin` for the Figma and Postman plugins, whose servers are named `figma_figma` and `postman_postman`. claude.ai connectors (Google Drive, Docs, Sheets, Slides) are tied to that account and do not transfer.
+- `~/.claude/hooks/agy-hook.py` translates agy hook events to the shared route gate and is silent in delegated runs.
+- `xreview --peer gemini` uses the same helper. The default blind-review peer stays the other primary agent.
+- Opt out of data use in the Antigravity settings before sending private code.
 
 ## Peer usage-limit fallback
 

@@ -56,24 +56,17 @@ def gemini_models():
         slug = line.split()[0] if line.strip().startswith("gemini-") else ""
         if not slug:
             continue
-        have.add(re.sub(r"-(low|medium|high)$", "", slug))
+        have.add(re.sub(r"-(low|medium|high|xhigh)$", "", slug))
     if not have:
         return deltas.append("gemini: Antigravity inspection unavailable (empty model catalog); model availability unverified")
     checked.append(f"gemini ids: {len(have)} found")
-    used_models = {re.sub(r"-(low|medium|high)$", "", used)
-                   for used in re.findall(r"gemini-3\.[0-9]+-[a-z-]+", M)}
-    for base in sorted(used_models - have):
-        deltas.append(f"gemini: matrix uses `{base}` but Antigravity does not offer it")
-    normalized_matrix = M.lower().replace(" ", "-")
-    adopted = [int(x) for x in re.findall(r"gemini-3\.(\d+)-flash", normalized_matrix)]
-    adopted_max = max(adopted or [0])
+    for pinned in ("gemini-4-neon", "gemini-4-hydrogen"):
+        if pinned not in have:
+            deltas.append(f"gemini: agent-route uses `{pinned}` but Antigravity does not offer it")
     for m in sorted(have):
-        if m not in normalized_matrix and "-flash" in m:
-            minor = int(re.search(r"gemini-3\.(\d+)-flash", m).group(1))
-            if minor > adopted_max:
-                deltas.append(f"gemini: NEW model `{m}` available -- consider for long/cheap classes")
-        elif m not in normalized_matrix and "-pro" in m:
-            deltas.append(f"gemini: NEW model `{m}` available -- consider for long/cheap classes")
+        if m not in M:
+            deltas.append(f"gemini: NEW model `{m}` not in matrix -- evaluate before adopting")
+
 
 def matrix_age():
     m = re.search(r"verified:\s*(\d{4}-\d{2}-\d{2})", M)

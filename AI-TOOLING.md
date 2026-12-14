@@ -42,7 +42,7 @@ láncokat és korlátokat a modellmátrix írja le.
 | `agent-ask-codex` | Claude-ból Codex; alapból read-only, `--write` (első argumentum) szerkesztést enged jóváhagyással |
 | `agent-ask-claude` | Codexből Claude; alapból plan mód, `--write` auto módban fut; költségplafon csak explicit `CLAUDE_MAX_BUDGET_USD` esetén |
 | `claude-statusline-quota` | Claude statusline; a plan-kihasználtságot cache-eli az `agent-quota`-nak |
-| `agent-ask-gemini` | Opcionális Gemini Flash tanács meglévő API-kulccsal |
+| `agent-ask-gemini` | Gemini az Antigravity CLI-vel (`agy`, Google AI Pro; egyszer kell: `agy login`); alapból read-only, `--write` (első argumentum) szerkesztést enged jóváhagyással; `agy` nélkül API-kulccsal, csak tanács |
 | `matrix-evidence` | Offline modellmátrix-frissességi ellenőrzés |
 | `configure-agent-defaults`, `configure-agent-hooks` | Codex-beállítások merge-je idegen bejegyzések megtartásával |
 

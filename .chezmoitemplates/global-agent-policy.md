@@ -6,11 +6,16 @@ constraints; more specific instructions refine these defaults.
 
 ## Execution and peer advice
 
-- Codex and Claude are equal primary agents. The current session owns implementation,
+- Codex, Claude and Gemini are equal primary agents. The current session owns implementation,
   checks, and completion; do not transfer work just because it started in either app.
-- Use the other agent for independent planning or fresh review when useful.
+- Use another agent for independent planning or fresh review when useful.
   Never delegate to the agent you already are. Peer helpers are read-only by default.
-- Gemini is optional for large-context, read-first analysis or UI/product critique.
+- Gemini is the third provider, on the Google AI Pro plan through the Antigravity CLI
+  (`agy`). It has the same policy, skills, plugins, MCP servers and routing hooks, and
+  `agent-ask-gemini` takes the same flags as the other helpers. Use it for large-context reads, cross-repo comparison, UI/product
+  critique, a third opinion, and scoped implementation (`--write`) when the user asks or
+  `agent-route` puts it first. `gemini-4-neon` is the default, `gemini-4-hydrogen` is for
+  cheap work. Codex or Claude reviews every diff Gemini wrote before it is accepted.
   Antigravity is a separate client; do not assume a Gemini CLI integration controls it.
 - Before broad or expensive delegation, run `agent-quota`, then choose the class
   with `agent-route cheap|code|review|hard|long|orchestrate`. Unknown quota is unknown,
@@ -25,13 +30,13 @@ constraints; more specific instructions refine these defaults.
   known failures, constraints, and expected answer format. Use `agent-ask-claude`,
   `agent-ask-gemini`, or `agent-ask-codex` as the route suggests. Verify peer
   advice against local code and tests before adopting it.
-- `agent-route <class> --agent codex|claude` keeps the current agent first;
+- `agent-route <class> --agent codex|claude|gemini` keeps the current agent first;
   session environment is detected automatically when available. Outside those apps,
   set `AGENT_ROUTING_AGENT` or pass `--agent` explicitly. Cost/quota filtering still applies.
   When the current plan window reaches `AGENT_ROUTE_SPILL` (default 85%), the peer
   goes first to spread load across both subscriptions. `--peer` prints the peer command
   when the user asks to hand work to the other agent.
-- Both helpers share one interface: `agent-ask-codex|agent-ask-claude [--write]
+- All helpers share one interface: `agent-ask-codex|agent-ask-claude|agent-ask-gemini [--write]
   [--model M] [--effort E] [--cd DIR] <prompt|file>`. Default is read-only advice;
   `--write` (always the first argument) delegates edits and asks for approval. Use the
   exact command `agent-route` prints; pass flags, never `VAR=value` prefixes. A
@@ -75,8 +80,8 @@ constraints; more specific instructions refine these defaults.
 
 ## Discovery and tools
 
-- Read project policy first. For every project coding request in Claude Code or
-  Codex, ensure both codebase-memory-mcp and Repowise indexes exist and are current
+- Read project policy first. For every project coding request in Claude Code,
+  Codex or Antigravity, ensure both codebase-memory-mcp and Repowise indexes exist and are current
   before code exploration. This is standing authorization to create missing local
   indexes; no separate confirmation is needed. Scope indexing to each repository
   involved in the request, including its active worktree, never an umbrella folder

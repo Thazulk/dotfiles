@@ -23,7 +23,7 @@ This document describes a global Codex / Claude / Gemini setup. It is intended a
 |---|---|---|
 | Codex | Default local implementer and premium orchestrator | Codex app/CLI, `gpt-6.1-sol`, `gpt-6-astra`, workspace-write sandbox, MCP servers, plugins |
 | Claude | Planning/review peer | Claude CLI, routing hooks, model matrix, `agent-ask-claude`, `agent-ask-codex` |
-| Gemini / Antigravity | Large-context and UI/product peer | Gemini API helper, Antigravity model slugs, `agent-ask-gemini` |
+| Gemini / Antigravity | Large-context and UI/product peer | Antigravity CLI (`agy`) on Google AI Pro, `agent-ask-gemini`; API key as fallback |
 | Shell tools | Fast local evidence | `rg`, `git`, `gh`, `python3`, `node`, `npx`, `docker`, `pnpm`, `go`, `curl` |
 | Graph/code tools | Codebase understanding | codebase-memory MCP, CodeGraph, Repowise |
 
@@ -50,7 +50,7 @@ This document describes a global Codex / Claude / Gemini setup. It is intended a
 
 | Class | Use for | Typical first pick |
 |---|---|---|
-| `cheap` | renames, formatting, boilerplate, log triage, simple doc drafts | Claude Haiku or Gemini Flash depending on quota |
+| `cheap` | renames, formatting, boilerplate, log triage, simple doc drafts | Claude Haiku or Gemini 4 Hydrogen depending on quota |
 | `code` | normal features, bugfixes, refactors | Codex `gpt-6.1-sol`, with Astra escalation for high-value implementation/review |
 | `review` | code/PR review, final review, regression checks | Codex `gpt-6.1-sol`, read-only; Astra escalation |
 | `hard` | architecture, complex security analysis, tricky debugging | Codex `gpt-6-astra`, then Claude Opus |
@@ -87,12 +87,12 @@ The prompt should be self-contained: goal, repo/path, relevant files, known fail
 | CLI | Required for | Notes |
 |---|---|---|
 | `agent-route` | Choosing the agent/model chain | Reads `~/.claude/MODEL-MATRIX.md` |
-| `agent-quota` | Checking current Codex/Claude/Gemini usage evidence | Uses local session/transcript records |
+| `agent-quota` | Checking current Codex/Claude/Gemini usage evidence | Uses local session/transcript records and `agy usage` |
 | `matrix-evidence` | Local CLI/catalog freshness check; no inference | Run first; NO CHANGES never skips the scheduled external model/pricing/reliability review. Failed/empty Antigravity catalogs are unverified, not removals |
 | `agent-ask-codex` | Asking Codex from Claude or another shell agent | Wraps `codex exec`; read-only unless `--write` comes first |
 | `agent-ask-claude` | Asking Claude from Codex or another shell agent | Plan mode unless `--write` comes first; set `CLAUDE_MAX_BUDGET_USD` only when an explicit API-equivalent budget is intended |
 | `claude-statusline-quota` | Claude plan % for `agent-quota`/`agent-route` | Claude Code status line; caches `rate_limits` in `~/.cache/agent-route/` |
-| `agent-ask-gemini` | Asking Gemini for scoped advice | Uses Gemini API key from Keychain or env |
+| `agent-ask-gemini` | Asking Gemini for scoped advice | Read-only unless `--write` comes first; uses `agy` (Google AI Pro), else a Gemini API key from Keychain or env |
 | `agent-health` | Quick system health check | Runs quota/router/shared-memory/Gemini/Claude checks |
 
 ## Required MCP Servers

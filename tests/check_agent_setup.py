@@ -16,7 +16,7 @@ assert "gpt-6.1-sol" in model_matrix and "gpt-6-astra" in model_matrix
 # The manifest is a chezmoi template; its directives sit on lines of their own.
 manifest_source = (repo / "dot_config/mise/config.toml.tmpl").read_text()
 manifest = tomllib.loads("\n".join(l for l in manifest_source.splitlines() if not l.lstrip().startswith("{{")))
-for tool in ["npm:pnpm", "ast-grep", "rtk", "npm:@upstash/context7-mcp", "npm:codebase-memory-mcp", "npm:@suatkocar/codegraph", "npm:@playwright/mcp", "npm:nx-mcp", "npm:codeburn", "pipx:ddgs", "pipx:repowise", "pipx:headroom-ai"]:
+for tool in ["agy", "npm:pnpm", "ast-grep", "rtk", "npm:@upstash/context7-mcp", "npm:codebase-memory-mcp", "npm:@suatkocar/codegraph", "npm:@playwright/mcp", "npm:nx-mcp", "npm:codeburn", "pipx:ddgs", "pipx:repowise", "pipx:headroom-ai"]:
     assert tool in manifest["tools"]
 # Scripts run on Linux/WSL without zsh and on macOS's bash 3.2.
 for script in [*(repo / "dot_local/bin").glob("executable_*"), *(repo / "dot_local/scripts").glob("executable_*")]:
@@ -34,6 +34,8 @@ assert "nx-mcp" in (repo / "dot_local/scripts/executable_bootstrap-ai-toolstack.
 assert "playwright-mcp" in (repo / "dot_local/scripts/executable_bootstrap-ai-toolstack").read_text()
 assert "have brew" in (repo / "dot_local/scripts/executable_bootstrap-ai-toolstack").read_text()
 assert "mcp-server" in (repo / "dot_local/scripts/executable_bootstrap-ai-toolstack").read_text()
+assert "agy plugin import claude" in (repo / "dot_local/scripts/executable_bootstrap-ai-toolstack").read_text()
+assert (repo / "dot_gemini/GEMINI.md.tmpl").read_text() == (repo / "dot_claude/CLAUDE.md.tmpl").read_text()
 assert "Claude Desktop MCP" in (repo / "dot_local/scripts/executable_bootstrap-ai-toolstack").read_text()
 assert "codex_plugin_id superpowers" in (repo / "dot_local/scripts/executable_bootstrap-ai-toolstack").read_text()
 bootstrap_sh = (repo / "dot_local/scripts/executable_bootstrap-ai-toolstack").read_text()
@@ -201,12 +203,129 @@ with tempfile.TemporaryDirectory() as directory:
     assert xreview("claude").returncode == 0  # codex output is filtered after its "codex" banner
     assert xreview("codex", {"AGENT_DELEGATION_DEPTH": "1"}).returncode == 3
 
+# Gemini: agy first, hard read-only, one hop; xreview reaches it through the same helper.
+with tempfile.TemporaryDirectory() as directory:
+    root = Path(directory)
+    (root / "agy").write_text('#!/usr/bin/env python3\nimport json,os,sys\na=sys.argv[1:]\nd=a[a.index("--add-dir")+1] if "--add-dir" in a else None\n'
+                              'print(json.dumps({"args":a,"depth":os.getenv("AGENT_DELEGATION_DEPTH"),"cwd":os.getcwd(),"size":os.path.getsize(d+"/prompt.md") if d else 0,"dir":d}))\nsys.exit(int(os.getenv("FAIL","0")))\n')
+    (root / "agent-ask-gemini").write_text((repo / "dot_local/bin/executable_agent-ask-gemini").read_text())
+    for name in ("agy", "agent-ask-gemini"):
+        (root / name).chmod(0o755)
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("AGENT_", "GEMINI_", "GOOGLE_"))}
+    env["PATH"] = directory + os.pathsep + env["PATH"]
+    def gemini(*args, **extra):
+        return subprocess.run([str(root / "agent-ask-gemini"), *args], env=env | extra, capture_output=True, text=True)
+    data = json.loads(gemini("--cd", directory, "hi").stdout)
+    settings_arg = json.loads(data["args"][data["args"].index("--settings") + 1])
+    assert {"write_file(*)", "command(*)"} <= set(settings_arg["permissions"]["deny"]) and settings_arg["useG1Credits"] is False
+    assert "gemini-4-neon" in data["args"] and data["args"][-4:] == ["--effort", "high", "-p", "hi"] and data["depth"] == "1"
+    assert os.path.realpath(data["cwd"]) == os.path.realpath(directory)
+    assert "--effort" not in json.loads(gemini("--model", "gemini-4-hydrogen-low", "hi").stdout)["args"]
+    assert gemini().returncode == 2
+    # --write: leads, agy only, auto mode with every MCP server; read-only keeps connectors out.
+    work = root / "work"
+    subprocess.run(["git", "init", "-q", str(work)], check=True)
+    data = json.loads(gemini("--write", "--cd", str(work), "hi").stdout)
+    written = json.loads(data["args"][data["args"].index("--settings") + 1])
+    assert data["args"][:2] == ["--mode", "auto"] and "mcp(*)" in written["permissions"]["allow"], data
+    assert all("read_file(*)" in s["permissions"]["allow"] for s in (written, settings_arg))
+    assert "deny" not in written["permissions"] and written["useG1Credits"] is False
+    assert "--dangerously-skip-permissions" not in data["args"]
+    assert "mcp(codebase-memory/manage_adr)" in settings_arg["permissions"]["deny"]
+    assert "mcp(atlassian/*)" in settings_arg["permissions"]["deny"] and "mcp(*)" not in settings_arg["permissions"]["allow"]
+    assert gemini("--model", "m", "--write", "hi").returncode == 2
+    assert gemini("--write", "hi", GEMINI_TRANSPORT="api", GEMINI_API_KEY="x").returncode == 2
+    (work / ".company-agents.json").write_text("{}")
+    assert "company agent guidelines" in gemini("--write", "--cd", str(work), "hi").stderr
+    assert "company agent guidelines" not in gemini("--cd", str(work), "hi").stderr
+    # Plan in one read-only run, implement by resuming that conversation.
+    assert gemini("--write", "--plan", "x").returncode == 2 and gemini("--approve", "c1", "ok").returncode == 2
+    planner = root / "planner"
+    planner.mkdir()
+    (planner / "agy").write_text('#!/usr/bin/env python3\nimport json,sys\nprint(json.dumps({"conversation_id":"c1","response":"ARGS "+" ".join(sys.argv[1:])}))\n')
+    (planner / "agy").chmod(0o755)
+    plan = gemini("--plan", "x", PATH=str(planner) + os.pathsep + env["PATH"])
+    assert plan.returncode == 0 and "Phase 1 only" in plan.stdout and "write_file(*)" in plan.stdout, plan
+    assert "--write --approve c1" in plan.stderr, plan.stderr
+    approve = json.loads(gemini("--write", "--approve", "c1", "approved").stdout)["args"]
+    assert approve[approve.index("--conversation") + 1] == "c1" and approve[-1] == "approved", approve
+    # agy exits 0 when a blocked action ends the run; the helper must not report success.
+    quiet = root / "quiet"
+    quiet.mkdir()
+    (quiet / "agy").write_text("#!/bin/sh\necho 'jetski: no output produced - auto-denied'\n")
+    (quiet / "agy").chmod(0o755)
+    stopped = gemini("--write", "hi", PATH=str(quiet) + os.pathsep + env["PATH"])
+    assert stopped.returncode == 1 and "edits may be partial" in stopped.stderr, stopped
+    assert gemini("hi", AGENT_DELEGATION_DEPTH="1").returncode == 3
+    failed = gemini("hi", FAIL="1", GEMINI_API_KEY="unused")  # no silent fallback to a billed key
+    assert failed.returncode == 1 and "agy failed" in failed.stderr, failed
+    (root / "big.md").write_text("x" * 200_000)
+    data = json.loads(gemini(str(root / "big.md")).stdout)
+    assert data["size"] == 200_000 and not Path(data["dir"]).exists(), data
+    review = subprocess.run(["bash", str(repo / "dot_local/bin/executable_xreview"), "--peer", "gemini", "-"], env=env,
+                            input="+x = 1\n", capture_output=True, text=True)
+    assert review.returncode == 0 and "--- PATCH ---" in review.stdout and '"depth": "1"' in review.stdout, review
+
+# Gemini rows follow the transport: Neon/Hydrogen on agy, Flash without it and never for review/hard.
+def gemini_route(task, has_agy, transport="", state=None):
+    output = io.StringIO()
+    shutil_stub = type("S", (), {"which": staticmethod(lambda cli: cli if cli != "agy" or has_agy else None)})
+    with patch.dict(main.__globals__, quota_state=lambda: state or {}, shutil=shutil_stub), \
+            patch.dict(os.environ, {"AGENT_DELEGATION_DEPTH": "", "GEMINI_TRANSPORT": transport, "GEMINI_API_KEY": "x"}), \
+            patch("sys.argv", ["agent-route", task, "--agent", "claude"]), contextlib.redirect_stdout(output):
+        main()
+    return output.getvalue()
+assert "agent-ask-gemini --write --model gemini-4-hydrogen" in gemini_route("cheap", True)
+for task in ("code", "hard", "long"):
+    assert "agent-ask-gemini --write --model gemini-4-neon" in gemini_route(task, True)
+assert "agent-ask-gemini --model gemini-4-neon" in gemini_route("review", True)
+for task in ("cheap", "code", "long"):
+    assert "agent-ask-gemini --model gemini-3.8-flash" in gemini_route(task, False)
+for task in ("review", "hard"):
+    assert "agent-ask-gemini" not in gemini_route(task, False) and "needs agy" in gemini_route(task, False)
+spent = {"gemini": {"used": 100, "exhausted": True}}
+assert "agent-ask-gemini" not in gemini_route("code", True, state=spent)
+assert "Gemini 3.8 Flash   (COSTS $)" in gemini_route("code", True, "api", spent)
+both_spent = {a: {"used": 100, "exhausted": True} for a in ("codex", "claude")}
+assert "> USE  Gemini 4 Neon" in gemini_route("code", True, state=both_spent)
+# Gemini as the calling agent: stays first, and its peers are the other two.
+def as_gemini(task, *flags, **env):
+    output = io.StringIO()
+    clean = dict.fromkeys(("AGENT_DELEGATION_DEPTH", "AGENT_ROUTING_AGENT", "CLAUDECODE", "CODEX_THREAD_ID", "GEMINI_TRANSPORT"), "")
+    with patch.dict(main.__globals__, quota_state=lambda: {}, shutil=type("S", (), {"which": staticmethod(lambda c: c)})), \
+            patch.dict(os.environ, clean | {"ANTIGRAVITY_AGENT": "1"} | env), \
+            patch("sys.argv", ["agent-route", task, *flags]), contextlib.redirect_stdout(output):
+        main()
+    return output.getvalue()
+for task in router["CHAIN"]:
+    assert "caller: gemini" in as_gemini(task) and "> USE  Gemini" in as_gemini(task), as_gemini(task)
+    assert "Gemini 4" not in as_gemini(task, "--peer") and "stay in" not in as_gemini(task, "--peer")
+assert "caller: gemini" in as_gemini("code", CLAUDECODE="1")
+with patch.dict(main.__globals__, shutil=type("S", (), {"which": staticmethod(lambda c: None if c == "agy" else c)})), \
+        patch.dict(os.environ, {"GEMINI_TRANSPORT": "agy", "GEMINI_API_KEY": "x"}):
+    assert router["installed"]("gemini") is False
+assert "Codex" not in as_gemini("code", AGENT_ROUTING_AGENT="gemini", AGENT_DELEGATION_DEPTH="1")
+assert "gemini-4-neon" not in gemini_route("review", True, "api") + gemini_route("code", True, "api")
+
 # Claude plan % flows: status line -> cache -> agent-quota --json; expired windows do not count.
 with tempfile.TemporaryDirectory() as directory:
     import time
     cache = Path(directory) / "rl.json"
-    env = os.environ | {"CLAUDE_RATE_LIMITS_CACHE": str(cache), "HOME": directory}
     soon = int(time.time()) + 3600
+    # Fake agy: the real one would reach the network. A missing fraction means a spent window.
+    stamp = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+    usage = {"command": {"data": {"groups": [
+        {"name": "Claude and GPT models", "buckets": [{"window": "5h", "reset_time": stamp(soon)}]},
+        {"name": "Gemini Models", "buckets": [
+            {"window": "weekly", "remaining_fraction": 0.75, "reset_time": stamp(soon)},
+            {"window": "5h", "remaining_fraction": 1}]}]}}}
+    agy = Path(directory) / "agy"
+    def fake_agy(payload):
+        agy.write_text(f"#!/bin/sh\ncat <<'EOF'\n{payload}\nEOF\n")
+        agy.chmod(0o755)
+    fake_agy(json.dumps(usage))
+    env = os.environ | {"CLAUDE_RATE_LIMITS_CACHE": str(cache), "HOME": directory,
+                        "PATH": directory + os.pathsep + os.environ["PATH"]}
     payload = {"model": {"display_name": "Opus"}, "rate_limits": {
         "five_hour": {"used_percentage": 97, "resets_at": soon},
         "seven_day": {"used_percentage": 99, "resets_at": int(time.time()) - 10}}}
@@ -216,13 +335,22 @@ with tempfile.TemporaryDirectory() as directory:
     state = json.loads(subprocess.run(["python3", str(repo / "dot_local/bin/executable_agent-quota"), "--json"],
                                       env=env, capture_output=True, text=True, check=True).stdout)
     assert state["claude"]["used"] == 97 and state["claude"]["exhausted"] is True
+    assert state["gemini"]["used"] == 25 and state["gemini"]["exhausted"] is False
+    def gemini_state():
+        return json.loads(subprocess.run(["python3", str(repo / "dot_local/bin/executable_agent-quota"), "--json"],
+                                         env=env, capture_output=True, text=True, check=True).stdout).get("gemini")
+    del usage["command"]["data"]["groups"][1]["buckets"][0]["remaining_fraction"]
+    fake_agy(json.dumps(usage))
+    assert gemini_state()["exhausted"] is True
+    fake_agy("Error: Please sign in")
+    assert gemini_state() is None  # unknown, not exhausted and not free
     assert subprocess.run(["python3", str(repo / "dot_local/bin/executable_claude-statusline-quota")], env=env,
                           input="not json", capture_output=True, text=True).returncode == 0
 
 # Plan-then-implement flow ships to both agents and keeps both directions.
 workflow = (repo / ".chezmoitemplates/agent-workflow.md").read_text()
 assert "agent-ask-codex --write" in workflow and "agent-ask-claude <brief>" in workflow and "Swapped" in workflow
-assert "agent-ask-codex|agent-ask-claude --plan" in workflow and "--write --approve" in workflow and ".company-agents.json" in workflow
+assert "agent-ask-codex|agent-ask-claude|agent-ask-gemini --plan" in workflow and "--write --approve" in workflow and ".company-agents.json" in workflow
 
 # Company-guideline repos: plan in one read-only run, implement by resuming that session.
 with tempfile.TemporaryDirectory() as tmp:
@@ -277,8 +405,10 @@ for agent_dir in ("dot_claude", "dot_codex"):
 # Codex rules: read-only helpers leave the sandbox, delegated edits prompt.
 rules = (repo / "dot_codex/rules/agent-routing.rules").read_text()
 assert '"agent-ask-claude", "--write"' in rules and 'decision = "prompt"' in rules
+assert '"agent-ask-gemini", "--write"' in rules
 claude_settings = json.loads((repo / "dot_claude/private_settings.json.tmpl").read_text())
 assert "Bash(agent-ask-codex --write:*)" in claude_settings["permissions"]["ask"]
+assert "Bash(agent-ask-gemini --write:*)" in claude_settings["permissions"]["ask"]
 assert "claude-statusline-quota" in claude_settings["statusLine"]["command"]
 
 for file in ["executable_agent-route", "executable_agent-quota", "executable_matrix-evidence", "executable_claude-statusline-quota", "../scripts/executable_configure-agent-hooks"]:
@@ -337,6 +467,33 @@ with tempfile.TemporaryDirectory() as directory:
     out = subprocess.run(enforce, env=env, input=json.dumps(stop), capture_output=True, text=True, check=True)
     assert json.loads(out.stdout)["decision"] == "block"
 
+# agy-hook: same gate and enforcement through agy's event shapes; silent in delegated runs.
+agy_hooks = json.loads((repo / "dot_gemini/config/hooks.json.tmpl").read_text())["agent-routing"]
+assert set(agy_hooks) == {"SessionStart", "PreInvocation", "Stop"}
+with tempfile.TemporaryDirectory() as directory:
+    root = Path(directory)
+    env = os.environ | {"ROUTE_LOG": str(root / "log.jsonl"), "TMPDIR": directory, "AGENT_DELEGATION_DEPTH": ""}
+    transcript = root / "t.jsonl"
+    def hook(event, extra=None, **data):
+        payload = {"conversationId": "a1", "lastUserInput": "review this", "transcriptPath": str(transcript)} | data
+        out = subprocess.run(["python3", str(repo / "dot_claude/hooks/executable_agy-hook.py"), event], env=env | (extra or {}),
+                             input=json.dumps(payload), capture_output=True, text=True, check=True)
+        assert out.stderr == "", out.stderr
+        return json.loads(out.stdout)
+    def answer(text):
+        transcript.write_text("\n".join(json.dumps(s) for s in [
+            {"type": "PLANNER_RESPONSE", "content": "route: solo reason=old turn"}, {"type": "USER_INPUT", "content": "review this"},
+            {"type": "PLANNER_RESPONSE", "content": text}]))
+    assert "codebase-memory" in hook("SessionStart")["injectSteps"][0]["systemMessage"]["systemMessage"]
+    assert hook("PreInvocation", {"AGENT_DELEGATION_DEPTH": "1"}, invocationNum=0) == {}
+    assert "route: <solo|codex|claude|gemini>" in hook("PreInvocation", invocationNum=0)["injectSteps"][0]["systemMessage"]["systemMessage"]
+    assert hook("PreInvocation", invocationNum=1) == {}
+    answer("no decision")
+    assert hook("Stop")["decision"] == "continue"
+    hook("PreInvocation", invocationNum=0)
+    answer("route: solo reason=tiny")
+    assert hook("Stop") == {}
+
 # Codex seatbelt cannot reach the host Claude session: fail fast with 77, never call claude.
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
@@ -362,7 +519,7 @@ with tempfile.TemporaryDirectory() as directory:
     (home / ".codex").mkdir()
     (home / "bin").mkdir()
     import datetime
-    (home / ".claude/MODEL-MATRIX.md").write_text(f"<!-- verified: {datetime.date.today()} -->\ngpt-6.1-sol gpt-6-astra gemini-3.8-flash-high\n")
+    (home / ".claude/MODEL-MATRIX.md").write_text(f"<!-- verified: {datetime.date.today()} -->\ngpt-6.1-sol gpt-6-astra gemini-4-neon gemini-4-hydrogen\n")
     (home / ".codex/models_cache.json").write_text('{"models": ["gpt-6.1-sol", "gpt-6-astra"]}')
     (home / ".codex/config.toml").write_text('model = "gpt-6.1-sol"\n')
     env = os.environ | {"HOME": directory, "PATH": f"{home / 'bin'}{os.pathsep}{os.environ['PATH']}"}
@@ -374,8 +531,10 @@ with tempfile.TemporaryDirectory() as directory:
         out = evidence(agy)
         assert out.returncode == 1 and "inspection unavailable" in out.stdout, out
         assert "does not offer" not in out.stdout and "private error" not in out.stdout, out.stdout
-    out = evidence("echo 'gemini-3.8-flash-high Available'")
+    out = evidence("echo 'gemini-4-neon-xhigh Available'; echo 'gemini-4-hydrogen-low Available'")
     assert out.returncode == 0 and "scheduled external review still required" in out.stdout, out
+    out = evidence("echo 'gemini-4-neon-high Available'; echo 'gemini-5-x-high Available'")
+    assert "`gemini-4-hydrogen` but Antigravity does not offer it" in out.stdout and "NEW model `gemini-5-x`" in out.stdout, out
 
 # Upstream 2026-11/12 rules: peer-limit subagent fallback (not for the pre-PR cross review),
 # Codex-to-Claude host execution, optional 6.2 Sol with independent review, temporary Codex Fast.

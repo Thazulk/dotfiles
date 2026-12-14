@@ -1,10 +1,54 @@
 #!/usr/bin/env bash
+# Delegate one scoped task to Gemini from Codex, Claude or a plain shell.
+# Mirrors agent-ask-codex/claude: same flags, read-only by default, --write opts in to edits.
 set -euo pipefail
 
-if [[ $# -eq 0 ]]; then
-  echo "usage: agent-ask-gemini <prompt | prompt-file>" >&2
+usage() {
+  cat >&2 <<'USAGE'
+usage: agent-ask-gemini [--write] [--plan | --approve SESSION_ID] [--model M] [--effort E] [--cd DIR] <prompt | prompt-file>
+  --write    allow edits, commands and all MCP servers (agy auto mode); default is read-only
+             advice with file, web and code-intelligence access
+  --plan     phase 1 only: read-only plan, then Gemini stops; prints the session id to approve
+  --approve  resume SESSION_ID with the developer's verbatim approval as the prompt (needs --write)
+  --model    agy: gemini-4-neon (default), gemini-4-hydrogen, or any slug from `agy models`
+             api/cli: gemini-3.8-flash (default)
+  --effort   agy only: low|medium|high|xhigh (default: high, unless the slug names one)
+  --cd       working directory for the run (default: current directory)
+env: GEMINI_MODEL, GEMINI_EFFORT, GEMINI_TRANSPORT=agy|api|cli.
+Transport: agy (Google AI Pro plan) when installed, else API key, else the gemini CLI.
+Repos with .company-agents.json require approval of a presented plan in a later message:
+use --plan, show the plan to the developer, then --write --approve with their words.
+--write, --plan and --approve need agy.
+USAGE
   exit 2
-fi
+}
+
+model="${GEMINI_MODEL:-}"
+effort="${GEMINI_EFFORT:-}"
+workdir=""
+write=""
+step=""
+session=""
+# --write must lead: permission rules (Codex execpolicy, Claude Bash rules) match argv
+# prefixes, and "ask before delegated edits" only holds if --write is always argv[1].
+first="${1:-}"
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --write) [[ "$first" == "--write" ]] || { echo "${0##*/}: --write must be the first argument" >&2; exit 2; }
+             write=1; shift ;;
+    --plan) step=plan; shift ;;
+    --approve) [[ $# -ge 2 ]] || usage; step=approve; session="$2"; shift 2 ;;
+    --model) [[ $# -ge 2 ]] || usage; model="$2"; shift 2 ;;
+    --effort) [[ $# -ge 2 ]] || usage; effort="$2"; shift 2 ;;
+    --cd) [[ $# -ge 2 ]] || usage; workdir="$2"; shift 2 ;;
+    -h|--help) usage ;;
+    --) shift; break ;;
+    *) break ;;
+  esac
+done
+[[ $# -eq 0 ]] && usage
+[[ "$step" == plan && -n "$write" ]] && { echo "${0##*/}: --plan is read-only; drop --write" >&2; exit 2; }
+[[ "$step" == approve && -z "$write" ]] && { echo "${0##*/}: --approve implements, so --write must come first" >&2; exit 2; }
 
 if [[ $# -eq 1 && -f "$1" ]]; then
   prompt="$(cat "$1")"
@@ -12,9 +56,84 @@ else
   prompt="$*"
 fi
 
-model="${GEMINI_MODEL:-gemini-3.8-flash}"
+# A peer must not hand the task on again: one hop keeps cost and ownership traceable.
+depth="${AGENT_DELEGATION_DEPTH:-0}"
+if [[ "$depth" -ge 1 && -z "${AGENT_ALLOW_NESTED:-}" ]]; then
+  echo "agent-ask-gemini: refusing nested delegation (this is already a delegated run; set AGENT_ALLOW_NESTED=1 to override)" >&2
+  exit 3
+fi
+export AGENT_ROUTING_AGENT=gemini AGENT_DELEGATION_DEPTH=$((depth + 1))
+if [[ -n "$workdir" ]]; then cd "$workdir"; fi
 
-if [[ "${GEMINI_TRANSPORT:-}" != cli && -z "${GEMINI_API_KEY:-${GOOGLE_API_KEY:-}}" && "$(command -v security 2>/dev/null)" != "" ]]; then
+# A signed-out agy fails loudly instead of falling back: the same model over an API key is billed.
+transport="${GEMINI_TRANSPORT:-}"
+if [[ -z "$transport" ]] && command -v agy >/dev/null 2>&1; then transport=agy; fi
+if [[ -n "$write$step" ]]; then
+  if [[ "$transport" != agy ]] || ! command -v agy >/dev/null 2>&1; then
+    echo "agent-ask-gemini: --write, --plan and --approve need the Antigravity CLI (agy)" >&2
+    exit 2
+  fi
+  root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+  if [[ -z "$step" && -f "$root/.company-agents.json" ]]; then
+    echo "agent-ask-gemini: warning: $root uses company agent guidelines; use --plan, then --write --approve SESSION_ID" >&2
+  fi
+fi
+if [[ "$transport" == agy ]]; then
+  model="${model:-gemini-4-neon}"
+  if [[ -z "$effort" && ! "$model" =~ -(low|medium|high|xhigh)$ ]]; then effort=high; fi
+  # useG1Credits=false keeps the run inside the plan quota.
+  if [[ -n "$write" ]]; then
+    # Same reach as the other helpers' --write: agy's own auto mode (edits, sandboxed commands
+    # with network, git dir read-only) plus every MCP server and connector.
+    args=(--mode auto --settings '{"permissions":{"allow":["mcp(*)","read_url(*)","read_file(*)"]},"useG1Credits":false}')
+  else
+    # Deny rules win over the user's own settings. No shell: agy's sandbox always leaves the
+    # working directory writable. Not --mode plan: it writes a plan file instead of answering.
+    # Servers that can change outside state stay behind --write, which asks first.
+    args=(--settings '{"permissions":{"allow":["read_url(*)","read_file(*)","mcp(codebase-memory/*)","mcp(repowise/*)","mcp(codegraph/*)","mcp(context7/*)","mcp(ddgs/*)","mcp(fff/*)","mcp(nx-mcp/*)"],"deny":["write_file(*)","command(*)","mcp(codebase-memory/manage_adr)","mcp(codebase-memory/delete_project)","mcp(codebase-memory/ingest_traces)","mcp(homebrew/*)","mcp(playwright/*)","mcp(atlassian/*)","mcp(figma/*)","mcp(figma_figma/*)","mcp(postman_postman/*)","mcp(clockify-mcp/*)"]},"useG1Credits":false}')
+  fi
+  args+=(--model "$model")
+  if [[ "$step" == approve ]]; then args+=(--conversation "$session"); fi
+  if [[ "$step" == plan ]]; then
+    args+=(--output-format json)
+    prompt="Phase 1 only: read the repository instructions (AGENTS.md or CLAUDE.md), inspect the repository and present the phased implementation plan, then stop and wait for developer approval. Do not modify any file.
+
+$prompt"
+  fi
+  if [[ -n "$effort" ]]; then args+=(--effort "$effort"); fi
+  dir="$(mktemp -d)"
+  trap 'rm -rf "$dir"' EXIT
+  # agy takes the prompt only as an argument, and Linux caps one argument at 128 KiB.
+  if [[ "$(printf '%s' "$prompt" | wc -c)" -gt 100000 ]]; then
+    printf '%s' "$prompt" >"$dir/prompt.md"
+    args+=(--add-dir "$dir")
+    prompt="Read the whole file $dir/prompt.md, in parts if needed, and do what it asks."
+  fi
+  rc=0
+  agy "${args[@]}" -p "$prompt" </dev/null >"$dir/out" || rc=$?
+  if [[ "$step" == plan && "$rc" -eq 0 ]]; then
+    mv "$dir/out" "$dir/json"
+    python3 -c 'import json, sys
+d = json.load(open(sys.argv[1]))
+print(d.get("response") or "")
+if d.get("response"):
+    i = d["conversation_id"]
+    print(f"agent-ask-gemini: plan session {i}; after the developer approves in chat, run: "
+          f"agent-ask-gemini --write --approve {i} \"<approval, verbatim>\"", file=sys.stderr)' "$dir/json" >"$dir/out" || rc=$?
+  fi
+  cat "$dir/out"
+  if [[ "$rc" -ne 0 ]]; then
+    echo "agent-ask-gemini: agy failed (exit $rc). Check 'agy login --status' and 'agy usage'." >&2
+  elif ! grep -q '[^[:space:]]' "$dir/out" || grep -q '^jetski: no output produced' "$dir/out"; then
+    # agy exits 0 when a blocked action ends the run early.
+    echo "agent-ask-gemini: agy stopped without an answer, usually on a blocked action${write:+; edits may be partial, check git diff}." >&2
+    rc=1
+  fi
+  exit "$rc"
+fi
+model="${model:-gemini-3.8-flash}"
+
+if [[ "$transport" != cli && -z "${GEMINI_API_KEY:-${GOOGLE_API_KEY:-}}" && "$(command -v security 2>/dev/null)" != "" ]]; then
   keychain_account="${GEMINI_KEYCHAIN_ACCOUNT:-${USER:-$(id -un)}}"
   keychain_service="${GEMINI_KEYCHAIN_SERVICE:-agent-gemini-api-key}"
   if key="$(security find-generic-password -a "$keychain_account" -s "$keychain_service" -w 2>/dev/null)"; then
@@ -24,12 +143,11 @@ fi
 
 # Inject keys through the environment or native keyring; never import home .env files.
 export GEMINI_API_KEY="${GEMINI_API_KEY:-${GOOGLE_API_KEY:-}}"
-transport="${GEMINI_TRANSPORT:-}"
 if [[ -z "$transport" ]]; then
   if [[ -n "$GEMINI_API_KEY" ]]; then transport=api; else transport=cli; fi
 fi
 if [[ "$transport" != api && "$transport" != cli ]]; then
-  echo 'GEMINI_TRANSPORT must be api or cli' >&2
+  echo 'GEMINI_TRANSPORT must be agy, api or cli' >&2
   exit 2
 fi
 if [[ "$transport" == api ]]; then

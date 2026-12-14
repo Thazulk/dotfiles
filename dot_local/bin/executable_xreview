@@ -117,9 +117,11 @@ case "$PEER" in
     printf '%s' "$PROMPT" | run_with_timeout 600 claude -p --permission-mode plan 2>&1
     ;;
   gemini)
-    # gemini-3.1-pro / *-pro-* IDs return 429 "free tier limit: 0" on this account,
-    # so the flash tier is the only usable Gemini reviewer without billing.
-    run_with_timeout 600 gemini --model "${GEMINI_MODEL:-gemini-3.8-flash}" -p "$PROMPT" 2>&1
+    # Via a file: the prompt can exceed the per-argument limit. The helper counts the hop itself.
+    brief=$(mktemp)
+    trap 'rm -f "$brief"' EXIT
+    printf '%s' "$PROMPT" >"$brief"
+    AGENT_DELEGATION_DEPTH="$depth" run_with_timeout 600 agent-ask-gemini "$brief" 2>&1
     ;;
   *) echo "xreview: unknown peer '$PEER' (claude|codex|gemini)" >&2; exit 2 ;;
 esac

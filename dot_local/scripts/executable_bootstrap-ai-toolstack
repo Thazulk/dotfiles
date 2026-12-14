@@ -69,11 +69,24 @@ PY
     fi
 }
 
+agy_has_mcp() {
+    python3 -c 'import json,pathlib,sys; p=pathlib.Path.home()/".gemini/config/mcp_config.json"; s=p.read_text().strip() if p.exists() else ""; sys.exit(sys.argv[1] not in (json.loads(s or "{}").get("mcpServers") or {}))' "$1"
+}
+
+# Antigravity CLI (Gemini). `agy mcp add` updates an existing entry in place.
+add_agy_mcp() {
+    have agy || return 0
+    local name="$1"
+    shift
+    run agy mcp add ${MCP_ENV:+--env "$MCP_ENV"} "$name" -- "$@"
+}
+
 # Optional MCP_ENV=KEY=VALUE prefix on the call sets one server environment variable.
 add_mcp() {
     local name="$1" command="$2"
     shift 2
     add_claude_desktop_mcp "$name" "$command" "$@"
+    add_agy_mcp "$name" "$command" "$@"
     if have codex; then
         # Refresh only this known local server when its executable moved.
         if codex mcp get "$name" --json >"$mcp_tmp" 2>/dev/null; then
@@ -102,6 +115,7 @@ add_mcp_if_missing() {
     local name="$1" command="$2"
     shift 2
     add_claude_desktop_mcp "$name" "$command" "$@"
+    agy_has_mcp "$name" || add_agy_mcp "$name" "$command" "$@"
     if have codex; then
         if codex mcp get "$name" --json >"$mcp_tmp" 2>/dev/null; then
             say "ok: Codex MCP $name"
@@ -174,6 +188,44 @@ path.write_text("\n".join(lines) + "\n")
 PY
 }
 
+# agy's sandbox cannot reach the other agents' logins, so the helpers run outside it,
+# with the same rule as in Claude and Codex: delegated edits ask first.
+configure_agy_permissions() {
+    have agy || return 0
+    python3 - <<'PY'
+import json
+from pathlib import Path
+
+path = Path.home() / ".gemini/antigravity-cli/settings.json"
+data = json.loads(path.read_text()) if path.exists() and path.read_text().strip() else {}
+rules = data.setdefault("permissions", {})
+wanted = {
+    "allow": [f"command({c})" for c in ("agent-ask-codex", "agent-ask-claude", "agent-route", "agent-quota")],
+    "ask": [f"command({c} --write)" for c in ("agent-ask-codex", "agent-ask-claude")],
+}
+missing = {k: [r for r in v if r not in rules.get(k, [])] for k, v in wanted.items()}
+if any(missing.values()):
+    for key, new in missing.items():
+        rules[key] = rules.get(key, []) + new
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=2) + "\n")
+print("ok: agy permissions")
+PY
+}
+
+# Remote connectors; sign in once per server: run agy, /mcp, Authenticate.
+add_agy_remote_mcp() {
+    have agy || return 0
+    agy_has_mcp "$1" || run agy mcp add --type http "$1" "$2"
+}
+
+add_agy_clockify() {
+    [[ -n "${CLOCKIFY_API_KEY:-}" ]] || return 0
+    have agy || return 0
+    # Not through run: it would print the key.
+    agy mcp add --type http --header "x-api-key: ${CLOCKIFY_API_KEY}" clockify-mcp https://api.clockify.me/mcp-server/mcp >/dev/null && say "ok: agy MCP clockify-mcp"
+}
+
 add_claude_clockify() {
     [[ -n "${CLOCKIFY_API_KEY:-}" ]] || return 0
     have claude || return 0
@@ -221,6 +273,10 @@ install_agent_plugins() {
     if have claude && ! claude_plugin_installed "superpowers@claude-plugins-official"; then
         run claude plugin install superpowers@claude-plugins-official -y --scope user || true
     fi
+    # agy reads the same plugins: convert whatever Claude Code has installed.
+    if have agy && [[ -d "$HOME/.claude/plugins" ]]; then
+        run agy plugin import claude || true
+    fi
 }
 
 desktop_warned=0
@@ -265,6 +321,10 @@ have repowise && add_mcp repowise "$(mise which repowise --tool pipx:repowise)" 
 have fff-mcp && add_mcp fff "$(command -v fff-mcp)"
 add_codex_remote_mcp atlassian https://mcp.atlassian.com/v2/mcp
 add_codex_remote_mcp figma https://mcp.figma.com/mcp
+add_agy_remote_mcp atlassian https://mcp.atlassian.com/v2/mcp
+# The imported Figma plugin brings its own server.
+[[ -d "$HOME/.gemini/config/plugins/figma" ]] || add_agy_remote_mcp figma https://mcp.figma.com/mcp
+configure_agy_permissions
 
 if [[ "${TOOLSTACK_ENABLE_FFF:-0}" == "1" ]] && ! have fff-mcp; then
     say "+ install fff-mcp"
@@ -277,6 +337,7 @@ fi
 if [[ -n "${CLOCKIFY_API_KEY:-}" ]]; then
     add_codex_clockify
     add_claude_clockify
+    add_agy_clockify
 else
     say "optional: set CLOCKIFY_API_KEY before bootstrap-ai-toolstack to register Clockify MCP"
 fi

@@ -44,11 +44,11 @@ echo "== shared memory =="
 NPM_CONFIG_CACHE="${TMPDIR:-/tmp}/codex-npm-cache" run_with_timeout 60 npx -y github:dan-calin/shared-agent-memory status || echo "(timeout/failed)"
 
 echo
-echo "== gemini api =="
+echo "== gemini =="
 if agent-route long 2>/dev/null | grep -q "gemini not installed"; then
-  echo "(skip: gemini not installed and no API key)"
+  echo "(skip: no agy, gemini CLI or API key)"
 else
-  run_with_timeout 20 agent-ask-gemini 'Reply exactly: ok' || echo "(timeout/failed)"
+  run_with_timeout 60 agent-ask-gemini --effort low 'Reply exactly: ok' || echo "(timeout/failed)"
 fi
 
 echo

@@ -37,7 +37,7 @@ printf '%s\n' '==> AI toolstack check'
 if [[ ! -f .codegraph/codegraph.db ]]; then
     printf '%s\n' 'note: CodeGraph needs an existing project index; CONNECTION_CLOSED is expected in an unindexed cwd. No index is created by this check.'
 fi
-for command in mise uv node npm pnpm rg ast-grep git gh docker go curl brew agent-health agent-route agent-quota matrix-evidence agent-ask-codex agent-ask-claude agent-ask-gemini claude-statusline-quota rtk ddgs headroom repowise context7-mcp codebase-memory-mcp codegraph codeburn fff-mcp codex claude coderabbit; do
+for command in mise uv node npm pnpm rg ast-grep git gh docker go curl brew agent-health agent-route agent-quota matrix-evidence agent-ask-codex agent-ask-claude agent-ask-gemini agy claude-statusline-quota rtk ddgs headroom repowise context7-mcp codebase-memory-mcp codegraph codeburn fff-mcp codex claude coderabbit; do
     check_command "$command"
 done
 # Existing npm globals can shadow a newer standalone mise installation.

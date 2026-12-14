@@ -16,3 +16,9 @@ prefix_rule(
     justification = "Delegated edits by Claude change files: confirm first.",
     match = ["agent-ask-claude --write --model claude-sonnet-5 task.md"],
 )
+prefix_rule(
+    pattern = ["agent-ask-gemini", "--write"],
+    decision = "prompt",
+    justification = "Delegated edits by Gemini change files: confirm first.",
+    match = ["agent-ask-gemini --write --model gemini-4-neon task.md"],
+)

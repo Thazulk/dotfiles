@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Pick the agent+model for a task class, cheapest-money-first.
 
-Usage:  agent-route <cheap|code|review|hard|long|orchestrate> [--agent codex|claude] [--peer]
-  --agent  the calling agent (auto-detected in Claude Code and Codex; else AGENT_ROUTING_AGENT)
+Usage:  agent-route <cheap|code|review|hard|long|orchestrate> [--agent codex|claude|gemini] [--peer]
+  --agent  the calling agent (auto-detected in Claude Code, Codex and agy; else AGENT_ROUTING_AGENT)
   --peer   delegate on purpose: drop the calling agent, show the best peer command
 Matrix: ~/.claude/MODEL-MATRIX.md
 
@@ -24,47 +24,53 @@ PROBE_CACHE = os.path.expanduser("~/.cache/agent-route/codex-probe")
 NORMAL_CODEX = "gpt-6.1-sol"          # everyday Codex default; gpt-5.6-* remains banned
 PREMIUM_CODEX = "gpt-6-astra"     # expensive; use for high-value implementation/review/orchestration
 HAIKU, SONNET, OPUS, FABLE = "claude-haiku-4-5", "claude-sonnet-5", "claude-opus-5", "claude-fable-5-2"
-GEMINI_FLASH = "gemini-3.8-flash"
+# Antigravity CLI (agy) on the Google AI Pro plan; Flash is the API/gemini-CLI fallback.
+GEMINI_NEON, GEMINI_HYDROGEN, GEMINI_FLASH = "gemini-4-neon", "gemini-4-hydrogen", "gemini-3.8-flash"
 
 # label, agent, cost tier, model
 CHAIN = {
     "cheap": [
         ("Claude Haiku 4.5", "claude", "quota", HAIKU),
-        ("Gemini 3.8 Flash", "gemini", "quota", GEMINI_FLASH),
+        ("Gemini 4 Hydrogen", "gemini", "quota", GEMINI_HYDROGEN),
         ("Codex",            "codex",  "money", NORMAL_CODEX),
     ],
     "code": [
         ("Codex",            "codex",  "money", NORMAL_CODEX),
         ("Codex Astra",      "codex",  "money", PREMIUM_CODEX),
         ("Claude Sonnet 5",  "claude", "quota", SONNET),
-        ("Gemini 3.8 Flash", "gemini", "quota", GEMINI_FLASH),
+        ("Gemini 4 Neon",    "gemini", "quota", GEMINI_NEON),
     ],
     "review": [
         ("Codex",            "codex",  "money", NORMAL_CODEX),
         ("Codex Astra",      "codex",  "money", PREMIUM_CODEX),
         ("Claude Opus 5",    "claude", "quota", OPUS),
+        ("Gemini 4 Neon",    "gemini", "quota", GEMINI_NEON),
     ],
     "hard": [
         ("Codex Astra",      "codex",  "money", PREMIUM_CODEX),
         ("Claude Opus 5",    "claude", "quota", OPUS),
         ("Codex",            "codex",  "money", NORMAL_CODEX),
         ("Claude Fable 5.2", "claude", "quota", FABLE),
+        ("Gemini 4 Neon",    "gemini", "quota", GEMINI_NEON),
     ],
     "long": [
         ("Codex",            "codex",  "money", NORMAL_CODEX),
         ("Claude Sonnet 5",  "claude", "quota", SONNET),
         ("Claude Opus 5",    "claude", "quota", OPUS),
-        ("Gemini 3.8 Flash", "gemini", "quota", GEMINI_FLASH),
+        ("Gemini 4 Neon",    "gemini", "quota", GEMINI_NEON),
     ],
     "orchestrate": [
         ("Codex Astra",      "codex",  "money", PREMIUM_CODEX),
         ("Codex",            "codex",  "money", NORMAL_CODEX),
         ("Claude Opus 5",    "claude", "quota", OPUS),
         ("Claude Sonnet 5",  "claude", "quota", SONNET),
+        ("Gemini 4 Neon",    "gemini", "quota", GEMINI_NEON),
     ],
 }
 # Review is advice; every other class may hand over edits.
 READ_ONLY = {"review"}
+# Without agy, Flash may stand in only here; it is too weak for review and hard work.
+FLASH_OK = {"cheap", "code", "long"}
 # Claude subagent aliases, for staying in a Claude session but changing tier.
 CLAUDE_ALIAS = {HAIKU: "haiku", SONNET: "sonnet", OPUS: "opus", FABLE: "fable"}
 
@@ -99,8 +105,17 @@ def codex_live():
     return live
 
 
+def uses_agy():
+    """Same choice as agent-ask-gemini: Neon over an API key would be billed."""
+    return os.environ.get("GEMINI_TRANSPORT") in (None, "", "agy") and bool(shutil.which("agy"))
+
+
 def installed(agent):
-    """Routes to a missing CLI are skipped. Gemini runs via node (API key) or its own CLI login."""
+    """Routes to a missing CLI are skipped. Gemini runs via agy, node (API key) or its own CLI login."""
+    if agent == "gemini" and uses_agy():
+        return True
+    if agent == "gemini" and os.environ.get("GEMINI_TRANSPORT") == "agy":
+        return False
     if agent == "gemini" and (os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")):
         return bool(shutil.which("node"))
     return bool(shutil.which(agent))
@@ -111,6 +126,9 @@ def detect_agent():
     current = os.environ.get("AGENT_ROUTING_AGENT")
     if current:
         return current
+    # First: agy started from a Claude or Codex shell inherits their markers too.
+    if os.environ.get("ANTIGRAVITY_AGENT"):
+        return "gemini"
     if os.environ.get("CLAUDECODE"):
         return "claude"
     if os.environ.get("CODEX_THREAD_ID"):
@@ -124,12 +142,16 @@ def command(agent, model, writes):
         return f'agent-ask-codex {flag}--model {model} "<prompt>"'
     if agent == "claude":
         return f'agent-ask-claude {flag}--model {model} "<prompt>"'
-    return f'GEMINI_MODEL={model} agent-ask-gemini "<prompt>"'
+    # Edits need agy; the API/gemini-CLI fallback only advises.
+    flag = flag if uses_agy() else ""
+    return f'agent-ask-gemini {flag}--model {model} "<prompt>"'
 
 
 def stay(agent, model):
     if agent == "claude":
         return f"stay in this session (or Agent subagent model={CLAUDE_ALIAS.get(model, model)})"
+    if agent == "gemini":
+        return f"stay in this session ({model})"
     return f"stay in this session (or a Codex subagent on {model})"
 
 
@@ -139,12 +161,12 @@ def main():
         sys.exit(1)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("task", choices=CHAIN)
-    parser.add_argument("--agent", choices=("codex", "claude"))
+    parser.add_argument("--agent", choices=("codex", "claude", "gemini"))
     parser.add_argument("--peer", action="store_true")
     args = parser.parse_args()
     current = args.agent or detect_agent()
-    if current not in (None, "codex", "claude"):
-        parser.error("AGENT_ROUTING_AGENT must be codex or claude")
+    if current not in (None, "codex", "claude", "gemini"):
+        parser.error("AGENT_ROUTING_AGENT must be codex, claude or gemini")
     cls, writes = args.task, args.task not in READ_ONLY
     state = quota_state()
     dead = {a for a, v in state.items() if isinstance(v, dict) and v.get("exhausted")}
@@ -169,6 +191,14 @@ def main():
 
     entries = []
     for label, agent, cost, model in chain:
+        if agent == "gemini" and installed(agent) and not uses_agy():
+            if cls not in FLASH_OK:
+                notes.append(f"  skip  {label}  [needs agy]")
+                continue
+            label, model = "Gemini 3.8 Flash", GEMINI_FLASH
+            if os.environ.get("GEMINI_TRANSPORT") != "cli" and (
+                    os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")):
+                cost = "money"          # an API key can be billed per token
         if agent == current and not args.peer:
             cmd = stay(agent, model)
         else:
@@ -176,7 +206,8 @@ def main():
         if not installed(agent):
             notes.append(f"  skip  {label}  [{agent} not installed]")
             continue
-        if agent in dead:
+        # The Gemini quota is agy's plan window; it does not limit the API or gemini CLI.
+        if agent in dead and (agent != "gemini" or uses_agy()):
             if agent != "codex":
                 notes.append(f"  skip  {label}  [{agent} quota exhausted]")
                 continue

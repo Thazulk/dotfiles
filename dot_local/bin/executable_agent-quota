@@ -5,10 +5,11 @@ Codex is authoritative: it records rate_limits (used_percent + reset time).
 Claude Code exposes plan rate limits only to its status line; claude-statusline-quota
 caches them in ~/.cache/agent-route/claude-rate-limits.json. Without that cache the
 5h rolling window is summed from transcripts as tokens burned, not a percentage.
-Gemini CLI chat files store per-message token counts but no quota limit, so we
-report local token burn, not remaining percentage.
+Gemini: `agy usage --json` (Antigravity CLI, signed in) reports the plan windows.
+Without it, Gemini CLI chat files store per-message token counts but no quota limit,
+so we report local token burn, not remaining percentage.
 """
-import json, os, time, glob, sys
+import json, os, subprocess, time, glob, sys
 from datetime import datetime, timezone
 
 HOME = os.path.expanduser("~")
@@ -138,7 +139,29 @@ def claude():
             f"-- no plan % cached yet (claude-statusline-quota), use /usage")
 
 
+def gemini_limits():
+    """Plan utilisation from the Antigravity CLI, or None (missing, signed out, offline)."""
+    try:
+        out = subprocess.run(["agy", "usage", "--json"], capture_output=True, text=True,
+                             timeout=15, stdin=subprocess.DEVNULL).stdout
+        groups = json.loads(out)["command"]["data"]["groups"]
+        # The other group is Claude on Google's plan; it does not limit Gemini models.
+        buckets = next(g["buckets"] for g in groups if g["name"].startswith("Gemini"))
+        windows = []
+        for b in buckets:
+            reset = b.get("reset_time")
+            # A spent window may drop the zero field, so missing means nothing is left.
+            windows.append((b["window"], 100 * (1 - (b.get("remaining_fraction") or 0)),
+                            datetime.fromisoformat(reset.replace("Z", "+00:00")).timestamp() if reset else None))
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError, StopIteration):
+        return None
+    return _windows("gemini", windows, 0) if windows else None
+
+
 def gemini():
+    limits = gemini_limits()
+    if limits:
+        return limits
     if not os.path.isdir(f"{HOME}/.gemini"):
         return "gemini  : not installed"
     cutoff = time.time() - 24 * 3600
@@ -181,7 +204,7 @@ def gemini():
                         models.add(msg["model"])
                     msgs += 1
     if not msgs:
-        return "gemini  : no local token records in last 24h; CLI has no noninteractive quota %"
+        return "gemini  : no plan % (agy missing or signed out: agy login) and no local token records in last 24h"
     model_note = ", ".join(sorted(models)) if models else "unknown model"
     return (f"gemini  : 24h local CLI/API records: {_tokens(counts['total'])} over {msgs} msgs "
             f"(in {_tokens(counts['input'])}, out {_tokens(counts['output'])}, "

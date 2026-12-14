@@ -17,16 +17,21 @@ the user asks, or when `agent-route` puts the peer first (plan window at
 | Codex | `agent-ask-claude <brief>` (plan mode) | Codex implements in-session |
 | Swapped, Claude host | `agent-ask-codex <brief>` (read-only) | Claude implements in-session |
 | Swapped, Codex host | Codex plans in-session | `agent-ask-claude --write ...` |
+| Either host, Gemini implements | Host plans in-session | `agent-ask-gemini --write ...` |
+
+Gemini (Google AI Pro, `agy`) implements when the user asks or `agent-route` puts it first.
+Codex or Claude then reviews the diff. Started in `agy`, Gemini is the host: it follows
+this flow too and takes plans or implementation from the other two.
 
 Get the exact command from `agent-route <class> [--peer]`; `--write` goes first and
 asks for approval. A delegated run never delegates again (`AGENT_DELEGATION_DEPTH`).
 
 **Company-guideline repos** (repo root has `.company-agents.json`): the implementer
 must present its own plan and receive approval in a later message, so a one-shot
-`--write` run only returns a plan. Both helpers take two steps in one peer session:
-`agent-ask-codex|agent-ask-claude --plan <brief>` (read-only; prints the session id) →
+`--write` run only returns a plan. All three helpers take two steps in one peer session:
+`agent-ask-codex|agent-ask-claude|agent-ask-gemini --plan <brief>` (read-only; prints the session id) →
 show the plan to the developer and stop → after their explicit approval in chat,
-`agent-ask-codex|agent-ask-claude --write --approve <session-id> "<their approval,
+`agent-ask-codex|agent-ask-claude|agent-ask-gemini --write --approve <session-id> "<their approval,
 verbatim>"`. Never write the approval yourself; requested changes go back as another
 plan round, not as approval. An in-session implementer follows the same gate itself.
 Other repos keep the one-shot flow.
@@ -45,7 +50,7 @@ Other repos keep the one-shot flow.
 2. **Implement.** Codex: `gpt-6.1-sol`, Astra for justified hard work; optional
    `gpt-6.2-sol` needs the stricter checks in `~/.claude/MODEL-MATRIX.md`, including an
    independent read-only 6.1 Sol review. Claude: Sonnet 5,
-   Opus 5 for hard work. One writer per worktree; preserve unrelated changes. Smallest
+   Opus 5 for hard work. Gemini: `gemini-4-neon`. One writer per worktree; preserve unrelated changes. Smallest
    complete scope; leave one runnable regression check for non-trivial logic. Before
    publishing, fetch the base and check `git merge-base --is-ancestor origin/<base> HEAD`;
    if stale, rebase a clean task-owned branch, resolve understood conflicts keeping both
