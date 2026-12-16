@@ -52,9 +52,9 @@ print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "a
 "ROUTING GATE — this prompt matched a delegatable shape. You MUST emit a routing decision line before doing the work. Not a suggestion: no route line, no work.\n\n"
 "Format, verbatim, on its own line:\n  route: <solo|codex|claude|gemini> reason=<short reason>\n\n"
 "Pick per the global agent policy (~/.claude/CLAUDE.md, ~/.codex/AGENTS.md or ~/.gemini/GEMINI.md, section Execution and peer advice):\n"
-"- codex → fast execution, small diffs, mechanical fixes, focused implementation (agent-ask-codex)\n"
-"- claude → implementation, planning, or fresh review from Codex (agent-ask-claude)\n"
-"- gemini → third provider: cross-repo discovery, large-context reads, UI critique, third opinion, scoped implementation (agent-ask-gemini; only when configured)\n"
+"- gemini → execution: implementation, mechanical fixes, refactors, large-context and cross-repo work (agent-ask-gemini)\n"
+"- claude → planning, review, hard problems, orchestration (agent-ask-claude)\n"
+"- codex → last fallback while its plan lasts (agent-ask-codex)\n"
 "- solo → tiny edits, tightly sequential work, secret/security reasoning, anything a local command answers faster, or delegation overhead > 5 min. Never delegate to the agent you already are.\n\n"
-"`solo` is a legitimate and often correct choice — but it must be stated with its reason, not defaulted into. Use `agent-route <cheap|code|review|hard|long|orchestrate>` if the pick is not obvious (`--peer` when the user asks for the other agent), `agent-quota` before a long paid run. Run the exact helper command it prints; `--write` goes first and only when edits are intended.\n\n"
+"`solo` is a legitimate and often correct choice — but it must be stated with its reason, not defaulted into. Use `agent-route <cheap|code|long|plan|review|hard|orchestrate>` if the pick is not obvious (`--peer` when the user asks for the other agent), `agent-quota` before a long paid run. Run the exact helper command it prints; `--write` goes first and only when edits are intended.\n\n"
 "After delegating, treat the peer answer as advice: verify with a local command before acting on it. When you route a review, hand over the diff WITHOUT saying who wrote it — anonymity is what makes the second opinion worth having."}}))'

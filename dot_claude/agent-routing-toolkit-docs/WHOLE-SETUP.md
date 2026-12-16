@@ -1,12 +1,12 @@
 # Whole Agent Setup
 
-## Local policy: equal Codex and Claude entry points
+## Local policy: equal Codex, Claude and Gemini entry points
 
-Codex and Claude are equal primary agents. Continue implementation in the current
-session with its selected model. Use the other agent for independent advice; never
-self-delegate. The upstream routing tables below describe model choices and peer
-fallbacks, not a requirement to switch from Claude to Codex.
-Use `agent-route <class> --agent codex|claude` (or `AGENT_ROUTING_AGENT`);
+Codex, Claude and Gemini (`agy`) have equal access and any of them can host a task; the host
+session owns checks and completion. Roles differ (user-selected 2026-12-16): Claude plans,
+reviews and orchestrates, Gemini 4 Neon at high effort executes on the AI Ultra plan, and
+Codex is the last fallback until its cancelled plan ends on 2027-01-13. Never self-delegate.
+Use `agent-route <class> --agent codex|claude|gemini` (or `AGENT_ROUTING_AGENT`);
 session environment is detected when available. Claude helper calls use plan mode;
 Codex helper calls default to read-only. Keep local Bash/Linux portability.
 Upstream verification dates describe source evidence, not tests on this machine.
@@ -21,9 +21,9 @@ This document describes a global Codex / Claude / Gemini setup. It is intended a
 
 | Layer | Purpose | Main pieces |
 |---|---|---|
-| Codex | Default local implementer and premium orchestrator | Codex app/CLI, `gpt-6.1-sol`, `gpt-6-astra`, workspace-write sandbox, MCP servers, plugins |
-| Claude | Planning/review peer | Claude CLI, routing hooks, model matrix, `agent-ask-claude`, `agent-ask-codex` |
-| Gemini / Antigravity | Large-context and UI/product peer | Antigravity CLI (`agy`) on Google AI Pro, `agent-ask-gemini`; API key as fallback |
+| Codex | Last fallback, until its plan ends on 2027-01-13 | Codex app/CLI, `gpt-6.1-sol`, `gpt-6-astra`, workspace-write sandbox, MCP servers, plugins |
+| Claude | Planner, reviewer and orchestrator | Claude CLI, routing hooks, model matrix, `agent-ask-claude`, `agent-ask-codex` |
+| Gemini / Antigravity | Default implementer, also for large-context work | Antigravity CLI (`agy`) on Google AI Ultra, `gemini-4-neon` at high effort, `agent-ask-gemini`; API key as fallback |
 | Shell tools | Fast local evidence | `rg`, `git`, `gh`, `python3`, `node`, `npx`, `docker`, `pnpm`, `go`, `curl` |
 | Graph/code tools | Codebase understanding | codebase-memory MCP, CodeGraph, Repowise |
 
@@ -39,9 +39,9 @@ This document describes a global Codex / Claude / Gemini setup. It is intended a
 
 ## Routing Flow
 
-1. Default to Codex for focused coding work, local edits, verification, and commit/push tasks.
+1. Plan, review and orchestrate in Claude; hand implementation and mechanical work to Gemini. Edits smaller than their brief stay in the host session.
 2. Before expensive or broad delegation, run `agent-quota`.
-3. Pick a class with `agent-route <cheap|code|review|hard|long|orchestrate>`.
+3. Pick a class with `agent-route <cheap|code|long|plan|review|hard|orchestrate>`.
 4. Delegate only when another agent is likely to reduce total time, context, or risk.
 5. Send a scoped brief: goal, repo/path, relevant files, known failure/output, exact question, and expected answer format.
 6. Treat peer-agent output as advice. Verify locally before editing, committing, or reporting.
@@ -50,12 +50,13 @@ This document describes a global Codex / Claude / Gemini setup. It is intended a
 
 | Class | Use for | Typical first pick |
 |---|---|---|
-| `cheap` | renames, formatting, boilerplate, log triage, simple doc drafts | Claude Haiku or Gemini 4 Hydrogen depending on quota |
-| `code` | normal features, bugfixes, refactors | Codex `gpt-6.1-sol`, with Astra escalation for high-value implementation/review |
-| `review` | code/PR review, final review, regression checks | Codex `gpt-6.1-sol`, read-only; Astra escalation |
-| `hard` | architecture, complex security analysis, tricky debugging | Codex `gpt-6-astra`, then Claude Opus |
-| `long` | long-running implementation, whole-repo sweeps, long-context reads | Codex `gpt-6.1-sol`, then Claude Sonnet |
-| `orchestrate` | subagent coordination, multi-agent implementation/review loops | Codex `gpt-6-astra` |
+| `cheap` | renames, formatting, boilerplate, log triage, simple doc drafts | Gemini 4 Neon (high), then Gemini 4 Hydrogen |
+| `code` | normal features, bugfixes, refactors | Gemini 4 Neon (high), then Claude Sonnet |
+| `review` | code/PR review, final review, regression checks | Claude Opus, read-only; then Gemini 4 Neon |
+| `plan` | implementation plans and design decisions | Claude Opus, read-only |
+| `hard` | architecture, complex security analysis, tricky debugging | Claude Opus, then Fable |
+| `long` | long-running implementation, whole-repo sweeps, long-context reads | Gemini 4 Neon (high), then Claude Sonnet |
+| `orchestrate` | subagent coordination, multi-agent implementation/review loops | Claude Opus |
 
 See `docs/MODEL-MATRIX.md` for the current exact chain, cost notes, pinned models, and banned models.
 
@@ -92,7 +93,7 @@ The prompt should be self-contained: goal, repo/path, relevant files, known fail
 | `agent-ask-codex` | Asking Codex from Claude or another shell agent | Wraps `codex exec`; read-only unless `--write` comes first |
 | `agent-ask-claude` | Asking Claude from Codex or another shell agent | Plan mode unless `--write` comes first; set `CLAUDE_MAX_BUDGET_USD` only when an explicit API-equivalent budget is intended |
 | `claude-statusline-quota` | Claude plan % for `agent-quota`/`agent-route` | Claude Code status line; caches `rate_limits` in `~/.cache/agent-route/` |
-| `agent-ask-gemini` | Asking Gemini for scoped advice | Read-only unless `--write` comes first; uses `agy` (Google AI Pro), else a Gemini API key from Keychain or env |
+| `agent-ask-gemini` | Gemini implementation (`--write`) or scoped advice | Read-only unless `--write` comes first; uses `agy` (Google AI Ultra), else a Gemini API key from Keychain or env |
 | `agent-health` | Quick system health check | Runs quota/router/shared-memory/Gemini/Claude checks |
 
 ## Required MCP Servers

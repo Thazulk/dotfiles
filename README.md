@@ -208,7 +208,7 @@ TOOLSTACK_SKIP_MISE=1 bootstrap-ai-toolstack
 | `check-ai-toolstack` | Read-only check of installed files, commands, and MCP entries |
 | `agent-health` | Live smoke test of routing, Codex, Gemini, Claude MCP, and hooks |
 | `agent-quota` | Shows Codex/Claude/Gemini quota and token-burn signals before a paid run |
-| `agent-route` | Picks the agent/model class: `cheap`, `code`, `review`, `hard`, `long`, `orchestrate`; `--peer` prints the other agent's command, high plan usage spills to the peer |
+| `agent-route` | Picks the agent/model class: `cheap`, `code`, `long` go to Gemini, `plan`, `review`, `hard`, `orchestrate` to Claude, Codex last; `--peer` leaves the caller out, an agent with high plan usage moves back |
 | `agent-ask-codex` | Scoped headless Codex call; read-only unless `--write` comes first |
 | `agent-ask-claude` | Scoped headless Claude call; plan mode unless `--write` comes first |
 | `claude-statusline-quota` | Claude Code status line that caches plan usage for `agent-quota` |

@@ -8,7 +8,7 @@
 #   xreview                          # unstaged diff in cwd's repo
 #   xreview --staged                 # staged diff
 #   xreview --repo api --range origin/main...HEAD
-#   xreview --peer claude|codex|gemini   # default: the peer of the calling agent
+#   xreview --peer claude|codex|gemini   # default: claude, or gemini from a Claude session
 #   git -C x diff | xreview -        # anything on stdin
 #
 set -uo pipefail
@@ -21,11 +21,12 @@ except subprocess.TimeoutExpired:
     sys.exit(124)' "$@"
 }
 
-# Symmetric default: Claude sessions ask Codex, Codex sessions ask Claude.
+# Claude is the reviewer; only a Claude session's own diff goes to Gemini instead.
+# A diff that Gemini wrote for a Claude session needs an explicit --peer claude.
 case "${AGENT_ROUTING_AGENT:-}" in
-  codex) PEER="claude" ;;
-  claude) PEER="codex" ;;
-  *) if [ -n "${CODEX_THREAD_ID:-}" ] && [ -z "${CLAUDECODE:-}" ]; then PEER="claude"; else PEER="codex"; fi ;;
+  claude) PEER="gemini" ;;
+  codex|gemini) PEER="claude" ;;
+  *) if [ -n "${CLAUDECODE:-}" ] && [ -z "${ANTIGRAVITY_AGENT:-}" ]; then PEER="gemini"; else PEER="claude"; fi ;;
 esac
 REPO="."; MODE="diff"; RANGE=""; FOCUS=""
 need_arg() { [ $# -ge 2 ] || { echo "xreview: $1 needs a value" >&2; exit 2; }; }

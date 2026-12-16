@@ -4,7 +4,7 @@
 Claude Code passes plan utilisation (rate_limits.five_hour / seven_day) only to the
 status line command, so this is the one place it can be captured. Each refresh
 writes it to ~/.cache/agent-route/claude-rate-limits.json; agent-quota reads it
-and agent-route uses it to mark Claude exhausted or to spill work to Codex.
+and agent-route uses it to mark Claude exhausted or to spill work to a peer.
 
 Output: "<model> · 5h N% · wk N%", plus the caveman badge when that hook exists.
 Never fails loudly: a broken status line is worse than a missing number.

@@ -2,7 +2,7 @@
 # Codex on every OS: its server-side model catalog follows the client version, so a
 # stale standalone install silently loses models (0.154.0 lacked gpt-6.1-sol).
 codex = "latest"
-# Antigravity CLI: the Gemini peer, on the Google AI Pro login.
+# Antigravity CLI: the Gemini peer, on the Google AI Ultra login.
 agy = "latest"
 {{- if stat "/usr/share/omarchy" }}
 # Omarchy's ~/.local/bin wrappers run `mise use -g` for these; keeping them here
@@ -50,6 +50,7 @@ rtk = "1.1.0"
 "pipx:headroom-ai" = { version = "0.42.0", extras = "all", uvx_args = "--python 3.13", pipx_args = "--python 3.13" }
 "npm:nx" = "latest"
 "pipx:azure-cli" = { version = "latest", uvx_args = "--python 3.13" }
+acli = "latest"
 
 [settings]
 idiomatic_version_file_enable_tools = ["node", "go"]

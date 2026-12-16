@@ -96,6 +96,7 @@ with tempfile.TemporaryDirectory() as directory:
     quota = root / "agent-quota"
     quota.write_text('#!/bin/sh\nprintf "%s\\n" "codex   : 5h 1%" "claude  : ok" "gemini  : ok"\n')
     quota.chmod(0o755)
+    (root / "agy").symlink_to(fake)
     (root / "codex").symlink_to(fake)  # agent-route skips CLIs missing from PATH
     env = os.environ | {"PATH": str(root) + os.pathsep + os.environ["PATH"]}
     command = ["bash", str(repo / "dot_local/bin/executable_agent-ask-claude"), str(brief)]
@@ -106,7 +107,7 @@ with tempfile.TemporaryDirectory() as directory:
     assert subprocess.run(["bash", str(repo / "dot_local/bin/executable_agent-ask-claude")], env=env, capture_output=True, stdin=subprocess.DEVNULL).returncode == 2
     route = ["python3", str(repo / "dot_local/bin/executable_agent-route"), "code"]
     routed = subprocess.run(route, env=env, capture_output=True, text=True, check=True)
-    assert "class: code" in routed.stdout and "Codex gpt-6.1-sol" in routed.stdout
+    assert "class: code" in routed.stdout and "> USE  Gemini 4 Neon" in routed.stdout
     bad_route = subprocess.run(["python3", str(repo / "dot_local/bin/executable_agent-route")], env=env, capture_output=True)
     assert bad_route.returncode == 1
     npm = root / "mise"
@@ -121,55 +122,73 @@ with tempfile.TemporaryDirectory() as directory:
     native.chmod(0o755)
     assert subprocess.check_output(launcher, env=env, text=True).strip() == "--version"
 
-# Caller-aware routing must work symmetrically without accounts or model calls.
+# The role owner comes first for every caller, without accounts or model calls.
 from unittest.mock import patch
 import contextlib
 import io
 router = runpy.run_path(str(repo / "dot_local/bin/executable_agent-route"))
 main = router["main"]
-for agent in ("codex", "claude"):
-    for task in ("code", "review", "hard", "long", "orchestrate"):
-        output = io.StringIO()
-        with patch.dict(main.__globals__, quota_state=lambda: {}, installed=lambda agent: agent != "gemini"), patch("sys.argv", ["agent-route", task, "--agent", agent]), contextlib.redirect_stdout(output):
-            main()
-        use = next(line for line in output.getvalue().splitlines() if line.startswith("> USE"))
-        assert agent.lower() in use.lower(), (agent, task, output.getvalue())
-        assert "stay in this session" in output.getvalue()
-assert "ollama" not in str(router["CHAIN"])
-assert all(row[3] != "gpt-6.1-terra" for rows in router["CHAIN"].values() for row in rows)
-
-
 def route(task, *flags, state=None, env=None):
     output = io.StringIO()
-    clean = {k: "" for k in ("AGENT_DELEGATION_DEPTH", "AGENT_ALLOW_NESTED", "AGENT_ROUTE_SPILL")}
-    with patch.dict(main.__globals__, quota_state=lambda: state or {}, installed=lambda agent: agent != "gemini"), \
+    clean = dict.fromkeys(("AGENT_DELEGATION_DEPTH", "AGENT_ALLOW_NESTED", "AGENT_ROUTE_SPILL", "GEMINI_TRANSPORT"), "")
+    with patch.dict(main.__globals__, quota_state=lambda: state or {}, shutil=type("S", (), {"which": staticmethod(lambda cli: cli)})), \
             patch.dict(os.environ, clean | (env or {})), patch("sys.argv", ["agent-route", task, *flags]), \
             contextlib.redirect_stdout(output):
         main()
     return output.getvalue()
 
 
-# Every route line is a runnable helper command, symmetric in both directions.
-for caller, peer, helper in (("claude", "codex", "agent-ask-codex"), ("codex", "claude", "agent-ask-claude")):
-    out = route("code", "--agent", caller, "--peer")
-    assert "stay in this session" not in out and f"{helper} --write --model " in out, out
-    assert caller not in out.split("> USE", 1)[1].splitlines()[0].lower(), out
-    review = route("review", "--agent", caller, "--peer")
-    assert f"{helper} --model " in review and "--write" not in review, review
-assert 'agent-ask-claude --write --model claude-haiku-4-5' in route("cheap", "--agent", "codex", "--peer")
-# Spill: a caller near its plan cap puts the peer subscription first.
-busy = route("code", "--agent", "claude", state={"claude": {"used": 91.0, "exhausted": False}})
-assert "agent-ask-codex --write" in busy.split("> USE", 1)[1].splitlines()[1] and "peer first" in busy, busy
-calm = route("code", "--agent", "claude", state={"claude": {"used": 40.0, "exhausted": False}})
-assert "stay in this session" in calm.split("> USE", 1)[1].splitlines()[1], calm
+def first(out):
+    """The recommended agent line and its command."""
+    return "\n".join(out.split("> USE", 1)[1].splitlines()[:2])
+
+
+owners = {"cheap": "gemini", "code": "gemini", "long": "gemini", "plan": "claude", "review": "claude", "hard": "claude", "orchestrate": "claude"}
+assert set(owners) == set(router["CHAIN"])
+for task, owner in owners.items():
+    assert router["CHAIN"][task][-1][1] == "codex", task  # last fallback in every class
+    for caller in ("codex", "claude", "gemini"):
+        pick = first(route(task, "--agent", caller))
+        assert owner in pick.lower(), (caller, task, pick)
+        assert ("stay in this session" in pick) == (caller == owner), (caller, task, pick)
+assert "ollama" not in str(router["CHAIN"])
+assert all(row[3] != "gpt-6.1-terra" for rows in router["CHAIN"].values() for row in rows)
+
+
+# Every route line is a runnable helper command; --peer drops the caller.
+for caller in ("claude", "codex", "gemini"):
+    for task in owners:
+        out = route(task, "--agent", caller, "--peer")
+        assert "stay in this session" not in out and f"agent-ask-{caller}" not in out, out
+        for peer in {"claude", "codex", "gemini"} - {caller}:
+            assert f"agent-ask-{peer} {'' if task in ('plan', 'review') else '--write '}--model " in out, out
+assert "agent-ask-gemini --write --model gemini-4-neon --effort high" in first(route("code", "--agent", "claude"))
+# Spill: an agent near its plan cap moves behind the others, whoever calls.
+busy = route("code", "--agent", "claude", state={"gemini": {"used": 91.0, "exhausted": False}})
+assert "Claude Sonnet 5" in first(busy) and "others first" in busy and "agent-ask-gemini" in busy, busy
+busy = route("review", "--agent", "claude", state={"claude": {"used": 91.0, "exhausted": False}})
+assert "agent-ask-gemini --model" in first(busy), busy
+assert "Gemini" in first(route("code", "--agent", "claude", state={"gemini": {"used": 40.0, "exhausted": False}}))
+# A finished Codex plan leaves every class, even when Codex itself asks.
+over = {"codex": {"used": None, "exhausted": True, "ended": "2027-01-13"}}
+for task in owners:
+    out = route(task, "--agent", "codex", state=over)
+    assert "agent-ask-codex" not in out and "stay in" not in out and "codex plan ended 2027-01-13" in out, out
+quota_tool = runpy.run_path(str(repo / "dot_local/bin/executable_agent-quota"))
+import datetime as real_datetime
+for day, gone in ((real_datetime.date(2027, 1, 13), False), (real_datetime.date(2027, 1, 14), True)):
+    today = type("D", (real_datetime.date,), {"today": classmethod(lambda cls, day=day: day)})
+    with tempfile.TemporaryDirectory() as empty, patch.dict(quota_tool["codex"].__globals__, date=today, CODEX_HOME=empty, STATE={}) as scope:
+        assert ("plan ended" in quota_tool["codex"]()) is gone
+        assert ("codex" in quota_tool["codex"].__globals__["STATE"]) is gone
 # A delegated child never routes onward.
 nested = route("code", "--agent", "codex", env={"AGENT_DELEGATION_DEPTH": "1"})
-assert "agent-ask-claude" not in nested and "no further delegation" in nested, nested
+assert "agent-ask-" not in nested and "no further delegation" in nested, nested
 
 # Helpers: same flags both ways, --write first, child marked, one hop only.
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
-    for cli in ("claude", "codex"):
+    for cli in ("claude", "codex", "agent-ask-gemini"):
         fake = root / cli
         fake.write_text('#!/usr/bin/env python3\nimport json,os,sys\nprint(json.dumps({"args":sys.argv[1:],"agent":os.getenv("AGENT_ROUTING_AGENT"),"depth":os.getenv("AGENT_DELEGATION_DEPTH"),"cwd":os.getcwd()}))\n')
         fake.chmod(0o755)
@@ -194,13 +213,17 @@ with tempfile.TemporaryDirectory() as directory:
         assert ask(name, "hi", extra={"AGENT_DELEGATION_DEPTH": "1"}).returncode == 3
         assert ask(name, "hi", extra={"AGENT_DELEGATION_DEPTH": "1", "AGENT_ALLOW_NESTED": "1"}).returncode == 0
 
-    # xreview: blind review goes to the caller's peer, both directions, one hop only.
+    # xreview: Claude reviews, except its own session's diff; one hop only.
     def xreview(caller, extra=None):
         return subprocess.run(["bash", str(repo / "dot_local/bin/executable_xreview"), "-"], input="+x = 1  # Claude\n",
                               env=env | {"AGENT_ROUTING_AGENT": caller} | (extra or {}), capture_output=True, text=True)
-    review = xreview("codex")
-    assert review.returncode == 0 and '"agent": "claude"' in review.stdout and "plan" in review.stdout, review
-    assert xreview("claude").returncode == 0  # codex output is filtered after its "codex" banner
+    for caller in ("codex", "gemini"):
+        review = xreview(caller)
+        assert review.returncode == 0 and '"agent": "claude"' in review.stdout and "plan" in review.stdout, review
+    assert '"agent": "gemini"' in xreview("claude").stdout
+    for marker, peer in (({"CLAUDECODE": "1"}, "gemini"), ({"CLAUDECODE": "1", "ANTIGRAVITY_AGENT": "1"}, "claude"), ({}, "claude")):
+        markers = {"CLAUDECODE": "", "ANTIGRAVITY_AGENT": "", "CODEX_THREAD_ID": ""} | marker
+        assert f'"agent": "{peer}"' in xreview("", markers).stdout, (marker, peer)
     assert xreview("codex", {"AGENT_DELEGATION_DEPTH": "1"}).returncode == 3
 
 # Gemini: agy first, hard read-only, one hop; xreview reaches it through the same helper.
@@ -232,6 +255,7 @@ with tempfile.TemporaryDirectory() as directory:
     assert "deny" not in written["permissions"] and written["useG1Credits"] is False
     assert "--dangerously-skip-permissions" not in data["args"]
     assert "mcp(codebase-memory/manage_adr)" in settings_arg["permissions"]["deny"]
+    assert {f"mcp(google-{app}/*)" for app in ("drive", "docs", "sheets", "slides")} <= set(settings_arg["permissions"]["deny"])
     assert "mcp(atlassian/*)" in settings_arg["permissions"]["deny"] and "mcp(*)" not in settings_arg["permissions"]["allow"]
     assert gemini("--model", "m", "--write", "hi").returncode == 2
     assert gemini("--write", "hi", GEMINI_TRANSPORT="api", GEMINI_API_KEY="x").returncode == 2
@@ -283,12 +307,17 @@ for task in ("cheap", "code", "long"):
     assert "agent-ask-gemini --model gemini-3.8-flash" in gemini_route(task, False)
 for task in ("review", "hard"):
     assert "agent-ask-gemini" not in gemini_route(task, False) and "needs agy" in gemini_route(task, False)
+assert gemini_route("cheap", False).count("Gemini 3.8 Flash") == 1
+agy_busy = {"gemini": {"used": 90, "exhausted": False}}
+assert "> USE  Gemini 3.8 Flash" in gemini_route("code", True, "cli", agy_busy).replace("(COSTS $)", "")
+assert "gemini plan at" not in route("code", "--agent", "gemini", "--peer", state=agy_busy)
+assert "Gemini" in first(route("code", state={"claude": {"used": None, "exhausted": False}}, env={"AGENT_ROUTE_SPILL": "0.1"}))
 spent = {"gemini": {"used": 100, "exhausted": True}}
 assert "agent-ask-gemini" not in gemini_route("code", True, state=spent)
 assert "Gemini 3.8 Flash   (COSTS $)" in gemini_route("code", True, "api", spent)
 both_spent = {a: {"used": 100, "exhausted": True} for a in ("codex", "claude")}
 assert "> USE  Gemini 4 Neon" in gemini_route("code", True, state=both_spent)
-# Gemini as the calling agent: stays first, and its peers are the other two.
+# Gemini as the calling agent is detected, and its peers are the other two.
 def as_gemini(task, *flags, **env):
     output = io.StringIO()
     clean = dict.fromkeys(("AGENT_DELEGATION_DEPTH", "AGENT_ROUTING_AGENT", "CLAUDECODE", "CODEX_THREAD_ID", "GEMINI_TRANSPORT"), "")
@@ -298,7 +327,7 @@ def as_gemini(task, *flags, **env):
         main()
     return output.getvalue()
 for task in router["CHAIN"]:
-    assert "caller: gemini" in as_gemini(task) and "> USE  Gemini" in as_gemini(task), as_gemini(task)
+    assert "caller: gemini" in as_gemini(task), as_gemini(task)
     assert "Gemini 4" not in as_gemini(task, "--peer") and "stay in" not in as_gemini(task, "--peer")
 assert "caller: gemini" in as_gemini("code", CLAUDECODE="1")
 with patch.dict(main.__globals__, shutil=type("S", (), {"which": staticmethod(lambda c: None if c == "agy" else c)})), \
@@ -349,7 +378,7 @@ with tempfile.TemporaryDirectory() as directory:
 
 # Plan-then-implement flow ships to both agents and keeps both directions.
 workflow = (repo / ".chezmoitemplates/agent-workflow.md").read_text()
-assert "agent-ask-codex --write" in workflow and "agent-ask-claude <brief>" in workflow and "Swapped" in workflow
+assert "agent-ask-codex --write" in workflow and "agent-ask-gemini --write" in workflow and "agent-ask-claude <brief>" in workflow and "Swapped" in workflow
 assert "agent-ask-codex|agent-ask-claude|agent-ask-gemini --plan" in workflow and "--write --approve" in workflow and ".company-agents.json" in workflow
 
 # Company-guideline repos: plan in one read-only run, implement by resuming that session.
@@ -437,6 +466,20 @@ for event, script in [("UserPromptSubmit", "route-gate.sh"), ("Stop", "route-enf
 bootstrap = (repo / "dot_local/scripts/executable_bootstrap-ai-toolstack").read_text()
 assert 'DESKTOP_SKIP_MCP="codegraph fff nx-mcp repowise"' in bootstrap
 assert "configure-agent-hooks" in bootstrap
+
+# Google Workspace in agy: own OAuth client, other servers kept, owner-only file, secret never printed.
+with tempfile.TemporaryDirectory() as directory:
+    config = Path(directory) / ".gemini/config/mcp_config.json"
+    config.parent.mkdir(parents=True)
+    config.write_text('{"mcpServers": {"keep": {"command": "x"}}}')
+    body = bootstrap.split("add_agy_google_workspace() {", 1)[1].split("\n}\n", 1)[0]
+    added = subprocess.run(["bash", "-c", f"have() {{ :; }}\nf() {{{body}\n}}\nf"], capture_output=True, text=True, check=True,
+                           env=os.environ | {"HOME": directory, "GOOGLE_MCP_CLIENT_ID": "id", "GOOGLE_MCP_CLIENT_SECRET": "s3cret"})
+    servers = json.loads(config.read_text())["mcpServers"]
+    assert set(servers) == {"keep", "google-drive", "google-docs", "google-sheets", "google-slides"}
+    assert servers["google-docs"] == {"serverUrl": "https://docsmcp.googleapis.com/mcp/v1", "oauth": {"clientId": "id", "clientSecret": "s3cret"}}
+    assert config.stat().st_mode & 0o777 == 0o600 and "s3cret" not in added.stdout + added.stderr
+assert "rtk init --global --agent antigravity" in bootstrap
 
 # Every codebase-memory client must share one daemon directory outside /tmp.
 assert 'MCP_ENV="CBM_RUNTIME_DIR=$HOME/.local/state/cbm" add_mcp codebase-memory' in bootstrap

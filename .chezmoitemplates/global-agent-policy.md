@@ -6,23 +6,29 @@ constraints; more specific instructions refine these defaults.
 
 ## Execution and peer advice
 
-- Codex, Claude and Gemini are equal primary agents. The current session owns implementation,
-  checks, and completion; do not transfer work just because it started in either app.
-- Use another agent for independent planning or fresh review when useful.
-  Never delegate to the agent you already are. Peer helpers are read-only by default.
-- Gemini is the third provider, on the Google AI Pro plan through the Antigravity CLI
-  (`agy`). It has the same policy, skills, plugins, MCP servers and routing hooks, and
-  `agent-ask-gemini` takes the same flags as the other helpers. Use it for large-context reads, cross-repo comparison, UI/product
-  critique, a third opinion, and scoped implementation (`--write`) when the user asks or
-  `agent-route` puts it first. `gemini-4-neon` is the default, `gemini-4-hydrogen` is for
-  cheap work. Codex or Claude reviews every diff Gemini wrote before it is accepted.
-  Antigravity is a separate client; do not assume a Gemini CLI integration controls it.
+- Codex, Claude and Gemini have equal access: same policy, skills, MCP servers, hooks and
+  helper flags, and work may start in any of them. The session where it started owns
+  checks and completion. Their roles differ (user-selected 2026-12-16):
+  - **Claude plans, reviews and orchestrates** (`plan`, `review`, `hard`, `orchestrate`).
+  - **Gemini executes** (`cheap`, `code`, `long`): `gemini-4-neon` at high effort, on the
+    Google AI Ultra plan, which has the largest allowance. `gemini-4-hydrogen` is its fallback.
+  - **Codex is the last fallback.** Its plan is cancelled and runs until 2027-01-13; after
+    that `agent-route` skips it. Keep its setup: a new subscription may follow
+    (`CODEX_PLAN_ENDS` in `agent-quota`).
+- A Claude session hands implementation and mechanical work to `agent-ask-gemini --write`
+  with a scoped brief, then reads the diff and runs the checks itself. It keeps edits that
+  are smaller than their brief, secrets, and tightly sequential work. A Gemini session
+  implements in place and takes plans and reviews from `agent-ask-claude`.
+  Claude reviews every diff Gemini wrote before it is accepted.
+- Never delegate to the agent you already are. Peer helpers are read-only by default.
+  Gemini runs through the Antigravity CLI (`agy`), a separate client; do not assume a
+  Gemini CLI integration controls it.
 - Before broad or expensive delegation, run `agent-quota`, then choose the class
-  with `agent-route cheap|code|review|hard|long|orchestrate`. Unknown quota is unknown,
+  with `agent-route cheap|code|long|plan|review|hard|orchestrate`. Unknown quota is unknown,
   not proof of available capacity. Stop on auth failures; do not repeatedly retry
   or recursively delegate. On a confirmed peer usage limit or active cooldown (an
   unknown quota estimate is not one), give that role to a fresh host-native subagent
-  without asking: Codex subagent for Claude, Claude subagent for Codex. Same scoped
+  without asking: Codex subagent for Claude, Claude subagent for Codex or Gemini. Same scoped
   brief, matrix model, read-only planning/review, existing attempt caps and gates;
   report the substitution, never probe the limited peer again or add a paid route.
   If the host cannot delegate either, checkpoint and report the blocker.
@@ -30,20 +36,21 @@ constraints; more specific instructions refine these defaults.
   known failures, constraints, and expected answer format. Use `agent-ask-claude`,
   `agent-ask-gemini`, or `agent-ask-codex` as the route suggests. Verify peer
   advice against local code and tests before adopting it.
-- `agent-route <class> --agent codex|claude|gemini` keeps the current agent first;
-  session environment is detected automatically when available. Outside those apps,
-  set `AGENT_ROUTING_AGENT` or pass `--agent` explicitly. Cost/quota filtering still applies.
-  When the current plan window reaches `AGENT_ROUTE_SPILL` (default 85%), the peer
-  goes first to spread load across both subscriptions. `--peer` prints the peer command
-  when the user asks to hand work to the other agent.
+- `agent-route <class> --agent codex|claude|gemini` puts the role owner first, whoever
+  asks, and prints "stay in this session" when that is the caller; session environment is
+  detected automatically when available. Outside those apps, set `AGENT_ROUTING_AGENT` or
+  pass `--agent` explicitly. Cost/quota filtering still applies. An agent whose plan window
+  reaches `AGENT_ROUTE_SPILL` (default 85%) moves behind the others to spread load.
+  `--peer` leaves the caller out when the user asks to hand work to another agent.
 - All helpers share one interface: `agent-ask-codex|agent-ask-claude|agent-ask-gemini [--write]
   [--model M] [--effort E] [--cd DIR] <prompt|file>`. Default is read-only advice;
   `--write` (always the first argument) delegates edits and asks for approval. Use the
   exact command `agent-route` prints; pass flags, never `VAR=value` prefixes. A
   delegated run never delegates again (`AGENT_DELEGATION_DEPTH`).
-- Codex routes use GPT-6.1 Sol for code/review/long and GPT-6 Astra for hard/orchestrate.
-  Claude routes use Haiku 4.5 for cheap, Sonnet 5 for code/long, Opus 5 for review/hard;
-  inside a Claude session prefer a subagent with that model over a peer call.
+- Claude routes use Opus 5 for plan/review/hard/orchestrate, and as execution fallback
+  Sonnet 5 for code/long and Haiku 4.5 for cheap; when Claude is the pick inside a Claude
+  session, use a subagent with that model, not a peer call.
+  Codex routes use GPT-6.1 Sol for cheap/code/review/long and GPT-6 Astra for plan/hard/orchestrate.
   GPT-6.1 Terra is a candidate only, pending access and representative-task checks.
   GPT-6.2 Sol may implement explicitly scoped work only with an independent read-only
   GPT-6.1 Sol review before acceptance; it is never the default.
@@ -60,18 +67,20 @@ constraints; more specific instructions refine these defaults.
   the seatbelt sandbox blocked it. A sandbox-only Claude auth failure is unverified, not a
   sign-out: confirm with host `claude auth status` before asking for login. Never copy
   credentials or auto-login; if approval is denied, report the blocker.
-- Plan-then-implement (`agent-workflow` skill): by default Claude plans and Codex
-  implements, started from either host — in Claude, plan here and delegate with
-  `agent-ask-codex --write` or `/codex:rescue`; in Codex, get the plan from
-  `agent-ask-claude` and implement here. Swap roles on request or when `agent-route`
-  puts the peer first. The host verifies the result and owns completion.
+- Plan-then-implement (`agent-workflow` skill): by default Claude plans and Gemini
+  implements, started from any host — in Claude, plan here and delegate with
+  `agent-ask-gemini --write`; in `agy`, get the plan from `agent-ask-claude` and implement
+  here; in Codex, use both helpers. Swap roles on request or when `agent-route` puts
+  another agent first. The host verifies the result and owns completion.
 - Proactively propose a peer subagent when it clearly saves time or risk (fresh review,
   second implementation after two failed approaches, plan-window spill); start it on
   the user's request. `xreview [--staged|--range REF] [--peer claude|codex|gemini]`
-  sends a diff blind to the other agent for one review pass. Keep the Codex plugin's
+  sends a diff blind to Claude, or from a Claude session to Gemini, for one review pass.
+  Keep the Codex plugin's
   automatic stop-review off. Report peer calls as `-> <agent>: <task>` / `<- <agent>: <verdict>`.
 - Before every PR, the agent that did not implement the change blind-reviews it, whichever
-  agent started the task (`xreview --range <base>..HEAD`). This is a standing pre-PR step
+  agent started the task (`xreview --range <base>..HEAD`; add `--peer claude` in a Claude
+  session when Gemini wrote the diff). This is a standing pre-PR step
   and needs no separate request. Check `agent-quota` first; if the peer is near its limit,
   tell the user and wait for the reset instead of skipping the review. The usage-limit
   subagent fallback does not replace this cross-agent review.

@@ -10,7 +10,7 @@ Without it, Gemini CLI chat files store per-message token counts but no quota li
 so we report local token burn, not remaining percentage.
 """
 import json, os, subprocess, time, glob, sys
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 HOME = os.path.expanduser("~")
 CODEX_HOME = os.environ.get("CODEX_HOME", f"{HOME}/.codex")
@@ -19,7 +19,11 @@ CLAUDE_LIMITS = os.environ.get(
     "CLAUDE_RATE_LIMITS_CACHE", f"{HOME}/.cache/agent-route/claude-rate-limits.json")
 WINDOW_H = 5
 EXHAUSTED_AT = 95
-# Machine-readable state for agent-route: agent -> {"used": max %, "exhausted": bool}.
+# Last paid day of the cancelled Codex plan; agent-route skips Codex after it.
+# New Codex subscription: set this to None.
+CODEX_PLAN_ENDS = date(2027, 1, 13)
+# Machine-readable state for agent-route: agent -> {"used": max %, "exhausted": bool},
+# plus "ended": date once a plan is over.
 STATE = {}
 
 
@@ -53,6 +57,10 @@ def _tokens(n):
 
 
 def codex():
+    if CODEX_PLAN_ENDS and date.today() > CODEX_PLAN_ENDS:
+        STATE["codex"] = {"used": None, "exhausted": True, "ended": CODEX_PLAN_ENDS.isoformat()}
+        return (f"codex   : plan ended {CODEX_PLAN_ENDS}, not routed "
+                "(new subscription: set CODEX_PLAN_ENDS = None in agent-quota)")
     files = sorted(glob.glob(f"{CODEX_HOME}/sessions/**/*.jsonl", recursive=True),
                    key=os.path.getmtime, reverse=True)
     if not files:

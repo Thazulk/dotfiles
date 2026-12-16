@@ -1,3 +1,4 @@
+<!-- 2026-12-16: Google AI Ultra 5x active and Codex cancelled (ends 2027-01-13), both user-reported; agy 1.5.31 catalog and quota windows checked; roles reassigned by the user, no benchmark run. -->
 <!-- 2026-12-13: Google AI Pro active; Antigravity CLI 1.5.30 catalog, quota windows, read-only enforcement and Neon/Hydrogen generation checked on this account; project reliability unverified. -->
 <!-- Partial verification 2026-12-07: local Antigravity catalog and vendor Free-plan availability changed; Flash API/free-tier rates unchanged; candidate inference and comparative project reliability remain unverified. -->
 <!-- verified: 2026-09-11 -->
@@ -13,36 +14,39 @@
 
 ## Local policy: equal Codex, Claude and Gemini entry points
 
-Codex, Claude and Gemini (`agy`) are equal primary agents. Continue implementation in the current
-session with its selected model. Use the other agent for independent advice; never
-self-delegate. The upstream routing tables below describe model choices and peer
-fallbacks, not a requirement to switch from Claude to Codex.
+Codex, Claude and Gemini (`agy`) have equal access and any of them can host a task; the host
+session owns checks and completion. Roles differ (user-selected 2026-12-16): Claude plans,
+reviews and orchestrates, Gemini 4 Neon at high effort executes on the AI Ultra plan, and
+Codex is the last fallback until its cancelled plan ends on 2027-01-13. Never self-delegate.
 Use `agent-route <class> --agent codex|claude|gemini` (or `AGENT_ROUTING_AGENT`);
 session environment is detected when available. Both helpers default to read-only
 (Claude plan mode, Codex read-only sandbox); `--write` as the first argument delegates
-edits behind an approval rule. `agent-route --peer` prints the peer command; above
-`AGENT_ROUTE_SPILL` percent of the caller's plan window the peer goes first. Claude plan
+edits behind an approval rule. `agent-route --peer` leaves the caller out; an agent above
+`AGENT_ROUTE_SPILL` percent of its plan window moves behind the others. Claude plan
 percentages come from the `claude-statusline-quota` status line. Linux and macOS (bash 3.2).
 Upstream verification dates describe source evidence, not tests on this machine.
 
 Fable/Mythos model IDs, pricing, and migration docs verified: 2026-11-10. Earlier inference checks were blocked by expired OAuth. Claude reauthentication and planning succeeded on 2026-11-16; model-specific entitlement remains unverified.
 
-Shared by Claude Code and Codex. Pick the cheapest row that clears the task's reliability bar, then fall back down the chain when a quota is exhausted. Check with `agent-quota` first; pick with `agent-route <class>`.
+Shared by Claude Code, Codex and Antigravity. Pick the cheapest row that clears the task's reliability bar, then fall back down the chain when a quota is exhausted. Check with `agent-quota` first; pick with `agent-route <class>`.
 
 ## Classes
 
-| Class | Use for | Primary | Fallback 1 | Fallback 2 |
-|---|---|---|---|---|
-| `cheap` | renames, formatting, boilerplate, log triage, bulk mechanical edits | **Claude Haiku 4.5** | Gemini 4 Hydrogen | Codex gpt-6.1-sol |
-| `code` | features, bugfixes, refactors — the default | **Codex gpt-6.1-sol** | Codex gpt-6-astra for high-value implementation/review | Claude Sonnet 5 |
-| `review` | code/PR review, final review, regression checks | **Codex gpt-6.1-sol** | Codex gpt-6-astra when deeper analysis is needed | Claude Opus 5 |
-| `hard` | architecture, tricky debugging, complex security analysis | **Codex gpt-6-astra** | Claude Opus 5 | Codex gpt-6.1-sol |
-| `long` | long-running implementation, whole-repo sweeps, long-context reads | **Codex gpt-6.1-sol** | Claude Sonnet 5 | Claude Opus 5 |
-| `orchestrate` | coordinating subagents, implementation/review loops, multi-agent decisions | **Codex gpt-6-astra** | Codex gpt-6.1-sol | Claude Opus 5 |
+| Class | Use for | Primary | Fallback 1 | Fallback 2 | Codex (last, until 2027-01-13) |
+|---|---|---|---|---|---|
+| `cheap` | renames, formatting, boilerplate, log triage, bulk mechanical edits | **Gemini 4 Neon (high)** | Gemini 4 Hydrogen | Claude Haiku 4.5 | gpt-6.1-sol |
+| `code` | features, bugfixes, refactors — the default | **Gemini 4 Neon (high)** | Claude Sonnet 5 | — | gpt-6.1-sol, gpt-6-astra |
+| `long` | long-running implementation, whole-repo sweeps, long-context reads | **Gemini 4 Neon (high)** | Claude Sonnet 5 | Claude Opus 5 | gpt-6.1-sol |
+| `plan` | implementation plans and design decisions, read-only | **Claude Opus 5** | Claude Fable 5.2 | Gemini 4 Neon | gpt-6-astra |
+| `review` | code/PR review, final review, regression checks, read-only | **Claude Opus 5** | Gemini 4 Neon | — | gpt-6.1-sol, gpt-6-astra |
+| `hard` | architecture, tricky debugging, complex security analysis | **Claude Opus 5** | Claude Fable 5.2 | Gemini 4 Neon | gpt-6-astra, gpt-6.1-sol |
+| `orchestrate` | coordinating subagents, implementation/review loops, multi-agent decisions | **Claude Opus 5** | Claude Sonnet 5 | Gemini 4 Neon | gpt-6-astra, gpt-6.1-sol |
 
-Gemini is the third provider (user-selected 2026-12-13): Gemini 4 Neon closes the `code`, `review`,
-`hard` and `long` chains and may implement with `--write`; Codex or Claude reviews its diff. Without
-`agy`, Gemini 3.8 Flash (API/gemini CLI) stands in read-only for `cheap`, `code` and `long`.
+User-selected 2026-12-16: execution follows the largest allowance (AI Ultra), not a measured
+reliability ranking, so Claude reviews every Gemini diff. Without `agy`, Gemini 3.8 Flash
+(API/gemini CLI) stands in read-only for `cheap`, `code` and `long`. `agent-route` drops Codex
+after the date in `agent-quota` (`CODEX_PLAN_ENDS`); set it to `None` for a new subscription.
+Older notes below that name Codex as the default describe its models, not today's roles.
 
 ## Cost per 1M tokens (in/out; verification dates above)
 
@@ -50,9 +54,9 @@ Gemini is the third provider (user-selected 2026-12-13): Gemini 4 Neon closes th
 |---|---|---|---|---|
 | Codex gpt-6-luna | $0.10 | $0.50 | 1.05M | cheap/high-volume candidate; ChatGPT Codex account returns 400, so not routed |
 | Gemini 3.8 Flash | $0.75 | $3.75 | 1M | API/gemini-CLI fallback when `agy` is missing; absent from the Antigravity Pro catalog; intro API pricing through 2026-12-31 |
-| Gemini 4 Hydrogen | $1.50 | $7.50 | 1M | `cheap` fallback; on the AI Pro plan via `agy` |
-| Gemini 4 Neon | $3.00 | $15.00 | 1M | Gemini default; on the AI Pro plan via `agy`; no API free tier |
-| Gemini 4 Carbon | $4.00 | $20.00 | 1M | on the AI Pro plan, not routed: Neon scores as high for less quota |
+| Gemini 4 Hydrogen | $1.50 | $7.50 | 1M | `cheap` fallback; on the AI Ultra plan via `agy` |
+| Gemini 4 Neon | $3.00 | $15.00 | 1M | default for `cheap`, `code`, `long`; on the AI Ultra plan via `agy`; no API free tier |
+| Gemini 4 Carbon | $4.00 | $20.00 | 1M | on the AI Ultra plan, not routed: Neon scores as high for less quota |
 | Claude Haiku 4.5 | $1.00 | $5.00 | 200K | only non-1M Claude |
 | Codex gpt-6.1-terra | $1.00 | $5.00 | 500K local / 1.05M API | optional scoped-fix/visual-reasoning candidate; not automatically routed |
 | Codex gpt-6-sol | $2.00 | $10.00 | 1.05M | optional coding candidate; ChatGPT Codex account returns 400, so not routed |
@@ -73,7 +77,7 @@ API list prices do not predict subscription quota consumption. Included usage, m
 
 - **Temporary Fast mode, user-selected 2026-12-03:** Codex only: until 2027-01-01 00:00 Europe/Budapest, always use Fast mode for supported Codex runs, including Codex subagents and Codex calls launched by Claude or another agent. This rule does not apply to Claude or Gemini model execution. Preserve the selected model and reasoning effort; do not substitute Ultrafast. From that date use Standard for Codex unless requested otherwise. If Codex Fast is unavailable, report it and continue in Standard.
 
-- **Codex: use `gpt-6.1-sol` for implementation, review, long-running work, and ordinary Codex fallbacks.** User-selected; older Codex fallback retired on 2026-10-12. Keep `gpt-6-astra` for premium hard work, orchestration, and review escalation.
+- **Codex, when it is used: `gpt-6.1-sol` for implementation, review, long-running work, and ordinary Codex fallbacks.** User-selected; older Codex fallback retired on 2026-10-12. Keep `gpt-6-astra` for premium hard work, orchestration, and review escalation.
 - **GPT-6.2 Sol: optional implementation, stricter verification (user-selected 2026-11-27).** `gpt-6.1-sol` remains the default. `gpt-6.2-sol` may implement explicitly scoped work; before acceptance, inspect the complete diff against requirements, run focused tests and applicable project gates, and obtain an independent read-only review from `gpt-6.1-sol` (Astra for justified escalation). Resolve blocking findings and recheck affected behavior; self-review by 6.2 Sol alone is insufficient. Record unrun checks and residual risks. Do not promote it automatically or add unbounded review loops.
 - **Codex: avoid `gpt-5.6-*` for now.** Keep the existing instruction-following regression ban until a fix is verified.
 - **Claude: `claude-opus-5` for hard work, `claude-sonnet-5` for volume, `claude-haiku-4-5` for cheap.** Never downgrade tier to save cost without the user asking.
@@ -82,9 +86,9 @@ API list prices do not predict subscription quota consumption. Included usage, m
 
 ## Routing rules
 
-Peer-limit fallback (user-authorized 2026-11-27): when a requested peer is usage-limited, the host automatically delegates that role to a fresh native subagent: Codex substitutes a Codex subagent for Claude; Claude substitutes a Claude subagent for Codex. Use the selected task model, scoped brief and existing attempt caps. Planning/review stays read-only; do not retry a confirmed-limited peer, enable new paid billing, or bypass required external review/CI/QA. Report the substitution; if the host cannot delegate, checkpoint and report the blocker. Local rule: the mandatory pre-PR blind review by the non-implementing agent is not replaced by a same-provider subagent; if that peer is limited, tell the user and wait for its reset.
+Peer-limit fallback (user-authorized 2026-11-27): when a requested peer is usage-limited, the host automatically delegates that role to a fresh native subagent: Codex substitutes a Codex subagent for Claude; Claude substitutes a Claude subagent for Codex or Gemini. Use the selected task model, scoped brief and existing attempt caps. Planning/review stays read-only; do not retry a confirmed-limited peer, enable new paid billing, or bypass required external review/CI/QA. Report the substitution; if the host cannot delegate, checkpoint and report the blocker. Local rule: the mandatory pre-PR blind review by the non-implementing agent is not replaced by a same-provider subagent; if that peer is limited, tell the user and wait for its reset.
 
-Review default, user-selected 2026-10-09: use `agent-route review` and GPT-6.1 Sol with a read-only sandbox. Review alone does not imply the `hard` class; escalate to Astra for complex security analysis or when Sol misses a concrete check.
+Review default, user-selected 2026-12-16 (replaces GPT-6.1 Sol from 2026-10-09): `agent-route review`, Claude Opus 5, read-only. Review alone does not imply the `hard` class.
 
 1. Run `agent-quota`, then `agent-route <class>`. EXHAUSTED is a cost signal, not a wall: purchased Codex credits may still serve. Routing uses local evidence by default; a live one-word probe runs only with explicitly authorized `AGENT_ROUTE_LIVE_PROBE=1`. Catalog visibility and an offline route are not proof of inference access.
 1b. **Top-up costs real money; quota does not.** When Codex quota is spent, `agent-route` demotes Codex below already-paid options but keeps the selected class's Codex model. Inside quota, `code` and `long` use `gpt-6.1-sol`; `hard` and `orchestrate` intentionally use `gpt-6-astra`.
@@ -92,6 +96,8 @@ Review default, user-selected 2026-10-09: use `agent-route review` and GPT-6.1 S
 3. Match the model to the goal, not the budget. Pick the class by what the task actually is; let the router handle cost inside that class. Downgrading the class itself to save money is how a 10-minute task becomes an afternoon.
 4. Start at the right class, then escalate only when output fails a real check.
 5. Prefer one well-scoped call at high effort over three retries at low effort; retries cost more than the tier upgrade.
+
+2026-12-16 Google AI Ultra 5x (user-reported, replaces AI Pro): [Google](https://antigravity.google/docs/plans/) gives Ultra the highest five-hour and weekly limits, so there still is a weekly window; `agent-quota` shows both. The page gives no absolute numbers. AI credit overages are a switch in agy `/config`; our helper keeps them off per run.
 
 2026-12-13 Google AI Pro (user-selected subscription; supersedes the Antigravity parts of the 2026-12-07 note below): `agy models` lists `gemini-4-neon`, `gemini-4-carbon`, `gemini-4-hydrogen` (low/medium/high, Neon and Hydrogen also xhigh), `gemini-pro-orchestrator`, `gemini-pro-orchestrator-neon`, `gemini-pro-orchestrator-argon`, and Claude Opus/Sonnet 5.5. Gemini models share one 5-hour and one weekly window, and the Claude models have their own; cheaper models drain a window more slowly. `agent-quota` reads these from `agy usage --json`. Neon is the Gemini default because [Artificial Analysis](https://artificialanalysis.ai/models/gemini-4-neon) rates it 62 at xhigh and 60 at high versus 60 for [Carbon](https://artificialanalysis.ai/models/gemini-4-carbon) at high, at a lower [list price](https://aistudio.google.com/docs/pricing). These are vendor-neutral aggregates, not results on our projects, so Codex and Claude keep the primary routes. `agent-ask-gemini` is read-only by default; `--write` runs agy's auto mode with network and all MCP servers, checked on macOS with agy 1.5.30. Purchased AI credits stay off. The [Antigravity terms](https://antigravity.google/terms) let Google use interactions to improve its models unless the account opts out in settings; check that before sending private code.
 

@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
-"""Pick the agent+model for a task class, cheapest-money-first.
+"""Pick the agent+model for a task class: role owner first, real money last.
 
-Usage:  agent-route <cheap|code|review|hard|long|orchestrate> [--agent codex|claude|gemini] [--peer]
+Usage:  agent-route <cheap|code|long|plan|review|hard|orchestrate> [--agent codex|claude|gemini] [--peer]
   --agent  the calling agent (auto-detected in Claude Code, Codex and agy; else AGENT_ROUTING_AGENT)
   --peer   delegate on purpose: drop the calling agent, show the best peer command
 Matrix: ~/.claude/MODEL-MATRIX.md
 
-The calling agent stays first (it owns the work) unless its plan window is at or
-above AGENT_ROUTE_SPILL percent (default 85): then the peer subscription goes first,
-so work spreads across both plans before either hits its wall.
+Roles decide the order, whichever agent asks: Gemini executes (cheap, code, long),
+Claude plans, reviews and orchestrates, Codex is the last fallback. An agent whose plan
+window is at or above AGENT_ROUTE_SPILL percent (default 85) moves behind the others,
+so work spreads across the plans before one hits its wall.
 
 Cost tiers:
   quota -- subscription already paid for; marginal cost zero until exhausted
   money -- Codex top-up: real per-token spend, so Codex demotes below quota
-           choices. `hard` and `orchestrate` intentionally keep Astra because a
-           weak model on hard work costs more in retries than the cheaper tier saved.
+           choices, and disappears once agent-quota reports that its plan ended.
 """
 import argparse, json, os, shutil, subprocess, sys, time
 
@@ -24,51 +24,60 @@ PROBE_CACHE = os.path.expanduser("~/.cache/agent-route/codex-probe")
 NORMAL_CODEX = "gpt-6.1-sol"          # everyday Codex default; gpt-5.6-* remains banned
 PREMIUM_CODEX = "gpt-6-astra"     # expensive; use for high-value implementation/review/orchestration
 HAIKU, SONNET, OPUS, FABLE = "claude-haiku-4-5", "claude-sonnet-5", "claude-opus-5", "claude-fable-5-2"
-# Antigravity CLI (agy) on the Google AI Pro plan; Flash is the API/gemini-CLI fallback.
+# Antigravity CLI (agy) on the Google AI Ultra plan; Flash is the API/gemini-CLI fallback.
 GEMINI_NEON, GEMINI_HYDROGEN, GEMINI_FLASH = "gemini-4-neon", "gemini-4-hydrogen", "gemini-3.8-flash"
 
+# Roles (user-selected 2026-12-16): Gemini on AI Ultra has the largest allowance and executes;
+# Claude plans, reviews and orchestrates; Codex comes last until its plan ends (see agent-quota).
 # label, agent, cost tier, model
 CHAIN = {
     "cheap": [
-        ("Claude Haiku 4.5", "claude", "quota", HAIKU),
+        ("Gemini 4 Neon",    "gemini", "quota", GEMINI_NEON),
         ("Gemini 4 Hydrogen", "gemini", "quota", GEMINI_HYDROGEN),
+        ("Claude Haiku 4.5", "claude", "quota", HAIKU),
         ("Codex",            "codex",  "money", NORMAL_CODEX),
     ],
     "code": [
-        ("Codex",            "codex",  "money", NORMAL_CODEX),
-        ("Codex Astra",      "codex",  "money", PREMIUM_CODEX),
+        ("Gemini 4 Neon",    "gemini", "quota", GEMINI_NEON),
         ("Claude Sonnet 5",  "claude", "quota", SONNET),
-        ("Gemini 4 Neon",    "gemini", "quota", GEMINI_NEON),
-    ],
-    "review": [
         ("Codex",            "codex",  "money", NORMAL_CODEX),
         ("Codex Astra",      "codex",  "money", PREMIUM_CODEX),
-        ("Claude Opus 5",    "claude", "quota", OPUS),
-        ("Gemini 4 Neon",    "gemini", "quota", GEMINI_NEON),
-    ],
-    "hard": [
-        ("Codex Astra",      "codex",  "money", PREMIUM_CODEX),
-        ("Claude Opus 5",    "claude", "quota", OPUS),
-        ("Codex",            "codex",  "money", NORMAL_CODEX),
-        ("Claude Fable 5.2", "claude", "quota", FABLE),
-        ("Gemini 4 Neon",    "gemini", "quota", GEMINI_NEON),
     ],
     "long": [
-        ("Codex",            "codex",  "money", NORMAL_CODEX),
+        ("Gemini 4 Neon",    "gemini", "quota", GEMINI_NEON),
         ("Claude Sonnet 5",  "claude", "quota", SONNET),
         ("Claude Opus 5",    "claude", "quota", OPUS),
-        ("Gemini 4 Neon",    "gemini", "quota", GEMINI_NEON),
+        ("Codex",            "codex",  "money", NORMAL_CODEX),
     ],
-    "orchestrate": [
+    "plan": [
+        ("Claude Opus 5",    "claude", "quota", OPUS),
+        ("Claude Fable 5.2", "claude", "quota", FABLE),
+        ("Gemini 4 Neon",    "gemini", "quota", GEMINI_NEON),
+        ("Codex Astra",      "codex",  "money", PREMIUM_CODEX),
+    ],
+    "review": [
+        ("Claude Opus 5",    "claude", "quota", OPUS),
+        ("Gemini 4 Neon",    "gemini", "quota", GEMINI_NEON),
+        ("Codex",            "codex",  "money", NORMAL_CODEX),
+        ("Codex Astra",      "codex",  "money", PREMIUM_CODEX),
+    ],
+    "hard": [
+        ("Claude Opus 5",    "claude", "quota", OPUS),
+        ("Claude Fable 5.2", "claude", "quota", FABLE),
+        ("Gemini 4 Neon",    "gemini", "quota", GEMINI_NEON),
         ("Codex Astra",      "codex",  "money", PREMIUM_CODEX),
         ("Codex",            "codex",  "money", NORMAL_CODEX),
+    ],
+    "orchestrate": [
         ("Claude Opus 5",    "claude", "quota", OPUS),
         ("Claude Sonnet 5",  "claude", "quota", SONNET),
         ("Gemini 4 Neon",    "gemini", "quota", GEMINI_NEON),
+        ("Codex Astra",      "codex",  "money", PREMIUM_CODEX),
+        ("Codex",            "codex",  "money", NORMAL_CODEX),
     ],
 }
-# Review is advice; every other class may hand over edits.
-READ_ONLY = {"review"}
+# Plans and reviews are advice; every other class may hand over edits.
+READ_ONLY = {"plan", "review"}
 # Without agy, Flash may stand in only here; it is too weak for review and hard work.
 FLASH_OK = {"cheap", "code", "long"}
 # Claude subagent aliases, for staying in a Claude session but changing tier.
@@ -144,7 +153,8 @@ def command(agent, model, writes):
         return f'agent-ask-claude {flag}--model {model} "<prompt>"'
     # Edits need agy; the API/gemini-CLI fallback only advises.
     flag = flag if uses_agy() else ""
-    return f'agent-ask-gemini {flag}--model {model} "<prompt>"'
+    effort = "--effort high " if model == GEMINI_NEON else ""
+    return f'agent-ask-gemini {flag}--model {model} {effort}"<prompt>"'
 
 
 def stay(agent, model):
@@ -174,27 +184,35 @@ def main():
     spill_at = float(os.environ.get("AGENT_ROUTE_SPILL") or 85)
 
     chain = list(CHAIN[cls])
-    notes, spill = [], False
+    notes = []
     if nested:
         # A delegated run does its own work; the agent-ask-* helpers refuse a second hop.
         chain = [row for row in chain if row[1] == current] or chain[:1]
         notes.append("  note  delegated run: no further delegation (AGENT_DELEGATION_DEPTH>=1)")
-    elif args.peer and current:
-        chain = [row for row in chain if row[1] != current]
-    elif current:
-        used = (state.get(current) or {}).get("used")
-        spill = current in dead or (used is not None and used >= spill_at)
-        if spill:
-            notes.append(f"  note  {current} plan at {used if used is not None else '?'}% "
-                         f">= {spill_at:.0f}%: peer first to spread load")
-        chain.sort(key=lambda row: (row[1] == current) if spill else (row[1] != current))
+    else:
+        if args.peer and current:
+            chain = [row for row in chain if row[1] != current]
+        # The Gemini quota is agy's plan window; it does not limit the API or gemini CLI.
+        plans = {row[1] for row in chain} - dead - (set() if uses_agy() else {"gemini"})
+        busy = {a: state[a]["used"] for a in sorted(plans)
+                if (state.get(a) or {}).get("used") is not None and state[a]["used"] >= spill_at}
+        notes += [f"  note  {a} plan at {used:.0f}% >= {spill_at:.0f}%: others first to spread load"
+                  for a, used in busy.items()]
+        chain.sort(key=lambda row: row[1] in busy)
 
-    entries = []
+    entries, flash = [], False
     for label, agent, cost, model in chain:
+        ended = (state.get(agent) or {}).get("ended")
+        if ended:
+            notes.append(f"  skip  {label}  [{agent} plan ended {ended}]")
+            continue
         if agent == "gemini" and installed(agent) and not uses_agy():
             if cls not in FLASH_OK:
                 notes.append(f"  skip  {label}  [needs agy]")
                 continue
+            if flash:                   # Neon and Hydrogen both fall back to the same Flash
+                continue
+            flash = True
             label, model = "Gemini 3.8 Flash", GEMINI_FLASH
             if os.environ.get("GEMINI_TRANSPORT") != "cli" and (
                     os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")):
@@ -206,7 +224,6 @@ def main():
         if not installed(agent):
             notes.append(f"  skip  {label}  [{agent} not installed]")
             continue
-        # The Gemini quota is agy's plan window; it does not limit the API or gemini CLI.
         if agent in dead and (agent != "gemini" or uses_agy()):
             if agent != "codex":
                 notes.append(f"  skip  {label}  [{agent} quota exhausted]")

@@ -15,7 +15,7 @@ usage: agent-ask-gemini [--write] [--plan | --approve SESSION_ID] [--model M] [-
   --effort   agy only: low|medium|high|xhigh (default: high, unless the slug names one)
   --cd       working directory for the run (default: current directory)
 env: GEMINI_MODEL, GEMINI_EFFORT, GEMINI_TRANSPORT=agy|api|cli.
-Transport: agy (Google AI Pro plan) when installed, else API key, else the gemini CLI.
+Transport: agy (Google AI Ultra plan) when installed, else API key, else the gemini CLI.
 Repos with .company-agents.json require approval of a presented plan in a later message:
 use --plan, show the plan to the developer, then --write --approve with their words.
 --write, --plan and --approve need agy.
@@ -90,7 +90,7 @@ if [[ "$transport" == agy ]]; then
     # Deny rules win over the user's own settings. No shell: agy's sandbox always leaves the
     # working directory writable. Not --mode plan: it writes a plan file instead of answering.
     # Servers that can change outside state stay behind --write, which asks first.
-    args=(--settings '{"permissions":{"allow":["read_url(*)","read_file(*)","mcp(codebase-memory/*)","mcp(repowise/*)","mcp(codegraph/*)","mcp(context7/*)","mcp(ddgs/*)","mcp(fff/*)","mcp(nx-mcp/*)"],"deny":["write_file(*)","command(*)","mcp(codebase-memory/manage_adr)","mcp(codebase-memory/delete_project)","mcp(codebase-memory/ingest_traces)","mcp(homebrew/*)","mcp(playwright/*)","mcp(atlassian/*)","mcp(figma/*)","mcp(figma_figma/*)","mcp(postman_postman/*)","mcp(clockify-mcp/*)"]},"useG1Credits":false}')
+    args=(--settings '{"permissions":{"allow":["read_url(*)","read_file(*)","mcp(codebase-memory/*)","mcp(repowise/*)","mcp(codegraph/*)","mcp(context7/*)","mcp(ddgs/*)","mcp(fff/*)","mcp(nx-mcp/*)"],"deny":["write_file(*)","command(*)","mcp(codebase-memory/manage_adr)","mcp(codebase-memory/delete_project)","mcp(codebase-memory/ingest_traces)","mcp(homebrew/*)","mcp(playwright/*)","mcp(atlassian/*)","mcp(figma/*)","mcp(figma_figma/*)","mcp(postman_postman/*)","mcp(clockify-mcp/*)","mcp(google-drive/*)","mcp(google-docs/*)","mcp(google-sheets/*)","mcp(google-slides/*)"]},"useG1Credits":false}')
   fi
   args+=(--model "$model")
   if [[ "$step" == approve ]]; then args+=(--conversation "$session"); fi

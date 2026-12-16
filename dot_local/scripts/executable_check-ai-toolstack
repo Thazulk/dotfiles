@@ -58,6 +58,8 @@ check_mise_tool nx-mcp npm:nx-mcp
 
 check_file codex-global-policy "$HOME/.codex/AGENTS.md"
 check_file claude-global-policy "$HOME/.claude/CLAUDE.md"
+check_file agy-global-policy "$HOME/.gemini/GEMINI.md"
+check_file agy-rtk-hook "$HOME/.gemini/config/plugins/rtk/hooks.json"
 check_file codex-defaults "$HOME/.config/agents/codex-defaults.json"
 check_file model-matrix "$HOME/.claude/MODEL-MATRIX.md"
 check_file route-gate-hook "$HOME/.claude/hooks/route-gate.sh"
@@ -99,6 +101,13 @@ if command -v claude >/dev/null 2>&1; then
     claude mcp list || true
     printf '\n%s\n' '==> Claude Code plugins'
     claude plugin list || true
+fi
+
+if command -v agy >/dev/null 2>&1; then
+    printf '\n%s\n' '==> Antigravity MCP servers'
+    agy mcp list || true
+    printf '\n%s\n' '==> Antigravity plugins'
+    agy plugin list || true
 fi
 
 claude_desktop_config="$HOME/Library/Application Support/Claude/claude_desktop_config.json"

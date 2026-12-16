@@ -226,6 +226,30 @@ add_agy_clockify() {
     agy mcp add --type http --header "x-api-key: ${CLOCKIFY_API_KEY}" clockify-mcp https://api.clockify.me/mcp-server/mcp >/dev/null && say "ok: agy MCP clockify-mcp"
 }
 
+# Google's servers have no dynamic client registration, so they need your own OAuth client
+# (setup: AGENT-ROUTES.md, Gemini notes). `agy mcp add` has no oauth flag.
+add_agy_google_workspace() {
+    [[ -n "${GOOGLE_MCP_CLIENT_ID:-}" && -n "${GOOGLE_MCP_CLIENT_SECRET:-}" ]] || return 0
+    have agy || return 0
+    python3 - <<'PY'
+import json
+import os
+from pathlib import Path
+
+path = Path.home() / ".gemini/config/mcp_config.json"
+data = json.loads(path.read_text()) if path.exists() and path.read_text().strip() else {}
+servers = data["mcpServers"] = data.get("mcpServers") or {}
+oauth = {"clientId": os.environ["GOOGLE_MCP_CLIENT_ID"], "clientSecret": os.environ["GOOGLE_MCP_CLIENT_SECRET"]}
+for app in ("drive", "docs", "sheets", "slides"):
+    servers[f"google-{app}"] = {"serverUrl": f"https://{app}mcp.googleapis.com/mcp/v1", "oauth": oauth}
+path.parent.mkdir(parents=True, exist_ok=True)
+path.touch(mode=0o600)
+path.chmod(0o600)
+path.write_text(json.dumps(data, indent=2) + "\n")
+print("ok: agy MCP google-drive, google-docs, google-sheets, google-slides")
+PY
+}
+
 add_claude_clockify() {
     [[ -n "${CLOCKIFY_API_KEY:-}" ]] || return 0
     have claude || return 0
@@ -325,6 +349,8 @@ add_agy_remote_mcp atlassian https://mcp.atlassian.com/v2/mcp
 # The imported Figma plugin brings its own server.
 [[ -d "$HOME/.gemini/config/plugins/figma" ]] || add_agy_remote_mcp figma https://mcp.figma.com/mcp
 configure_agy_permissions
+# Claude gets this hook from its settings.json; agy takes it as a plugin.
+have agy && have rtk && { run rtk init --global --agent antigravity --auto-patch || true; }
 
 if [[ "${TOOLSTACK_ENABLE_FFF:-0}" == "1" ]] && ! have fff-mcp; then
     say "+ install fff-mcp"
@@ -340,6 +366,12 @@ if [[ -n "${CLOCKIFY_API_KEY:-}" ]]; then
     add_agy_clockify
 else
     say "optional: set CLOCKIFY_API_KEY before bootstrap-ai-toolstack to register Clockify MCP"
+fi
+
+if [[ -n "${GOOGLE_MCP_CLIENT_ID:-}" && -n "${GOOGLE_MCP_CLIENT_SECRET:-}" ]]; then
+    add_agy_google_workspace
+else
+    say "optional: set GOOGLE_MCP_CLIENT_ID and GOOGLE_MCP_CLIENT_SECRET to register Google Drive/Docs/Sheets/Slides in agy"
 fi
 
 if [[ "${TOOLSTACK_ENABLE_RTK:-0}" == "1" ]] && have rtk; then

@@ -36,7 +36,7 @@ Steps:
 2. Add `bin/` to PATH or symlink the scripts into an existing user bin directory.
 3. Ensure executable bits are preserved on scripts in `bin/` and `hooks/`.
 4. Confirm `agent-ask-codex 'Reply exactly: ok'` works if Claude or another agent should call Codex from the shell.
-5. Sign in to Gemini with `agy login` (Google AI Pro), or configure `GEMINI_API_KEY` or `GEMINI_KEYCHAIN_SERVICE`; do not store the key in this repo.
+5. Sign in to Gemini with `agy login` (Google AI Ultra), or configure `GEMINI_API_KEY` or `GEMINI_KEYCHAIN_SERVICE`; do not store the key in this repo.
 6. Configure CodeRabbit CLI auth with `coderabbit auth login --agent` if CodeRabbit reviews are needed.
 7. Run the verification checklist from `docs/WHOLE-SETUP.md`.
 8. Report exactly what was installed, what was skipped because unavailable, and any manual authentication still required.
@@ -65,7 +65,7 @@ Steps:
 4. Confirm `codex exec -m gpt-6-astra --sandbox read-only --skip-git-repo-check ok` works if the plan/account should use Astra.
 5. Use `agent-ask-codex <prompt-or-file>` for Claude-to-Codex delegation. Keep the default read-only sandbox for advice; pass `--write` as the first argument only when edits are intended. Pass `--model gpt-6-astra` only for premium hard implementation/review/orchestration.
 6. Install Claude hook scripts from `hooks/` into the local Claude Code hook configuration if hooks are supported.
-7. Sign in to Gemini with `agy login` (Google AI Pro), or configure `GEMINI_API_KEY` or `GEMINI_KEYCHAIN_SERVICE`; do not store the key in this repo.
+7. Sign in to Gemini with `agy login` (Google AI Ultra), or configure `GEMINI_API_KEY` or `GEMINI_KEYCHAIN_SERVICE`; do not store the key in this repo.
 8. Configure CodeRabbit CLI auth with `coderabbit auth login --agent` if CodeRabbit reviews are needed.
 9. Run `agent-quota`, `agent-route code`, `agent-route review`, `agent-route hard`, `agent-route orchestrate`, `matrix-evidence`, and `agent-health`.
 10. Report what works, what is skipped, and what still needs manual login/authorization.

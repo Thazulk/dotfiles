@@ -33,7 +33,9 @@ agent-route orchestrate || true
 
 echo
 echo "== codex cli =="
-if command -v agent-ask-codex >/dev/null 2>&1; then
+if agent-quota 2>/dev/null | grep -q '^codex *: plan ended'; then
+  echo "(skip: plan ended)"
+elif command -v agent-ask-codex >/dev/null 2>&1; then
   run_with_timeout 60 agent-ask-codex 'Reply exactly: ok' || echo "(timeout/failed)"
 else
   echo "(skipped: agent-ask-codex not installed)"
